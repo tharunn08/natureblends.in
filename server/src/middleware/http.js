@@ -1,7 +1,17 @@
 import crypto from 'node:crypto';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 import { log } from '../logger.js';
 import { config } from '../config.js';
+
+// Friendlier wording than zod's defaults for the field errors shown in forms.
+z.config({
+  customError: (issue) => {
+    if (issue.code === 'invalid_type' && (issue.input === undefined || issue.input === null)) return 'This field is required';
+    if (issue.code === 'invalid_format' && issue.format === 'email') return 'Enter a valid email address';
+    if (issue.code === 'too_small' && issue.origin === 'string' && issue.minimum === 1) return 'This field is required';
+    return undefined;
+  },
+});
 
 export class HttpError extends Error {
   constructor(status, message, details) {

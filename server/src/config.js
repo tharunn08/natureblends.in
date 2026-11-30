@@ -67,10 +67,21 @@ export const config = {
   },
 };
 
+function isLoopbackUrl(url) {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+  } catch {
+    return false;
+  }
+}
+
 export function assertProductionConfig() {
   const problems = [];
   if (!config.sessionSecret || config.sessionSecret.length < 32) problems.push('SESSION_SECRET must be at least 32 characters');
-  if (config.isProd && !config.cookieSecure) problems.push('COOKIE_SECURE must be true in production');
+  // Secure cookies are mandatory on any real host. The only exception is a production build served
+  // over plain http on the loopback interface (CI smoke tests), where browsers would drop Secure cookies.
+  if (config.isProd && !config.cookieSecure && !isLoopbackUrl(config.publicUrl)) problems.push('COOKIE_SECURE must be true in production');
   if (config.isProd && !config.db.password) problems.push('DB_PASSWORD is required in production');
   if (config.payments.mode === 'razorpay' && (!config.payments.razorpayKeyId || !config.payments.razorpayKeySecret)) {
     problems.push('PAYMENT_MODE=razorpay requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET');
