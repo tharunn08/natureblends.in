@@ -9,7 +9,10 @@ import { validate } from '../../middleware/http.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
 
 const r = Router();
-const short = (res, seconds) => res.set('Cache-Control', `public, max-age=${seconds}, stale-while-revalidate=${seconds * 4}`);
+// Public catalogue data carries prices and admin-editable content, which must show up immediately after an
+// edit. Shared caches (Hostinger's CDN included) may store it but must revalidate with the origin every time;
+// Express's ETags keep those revalidations cheap (304). The seconds argument is kept for call-site readability.
+const short = (res, _seconds) => res.set('Cache-Control', 'public, no-cache');
 
 r.get('/settings/public', async (_req, res) => {
   short(res, 60);

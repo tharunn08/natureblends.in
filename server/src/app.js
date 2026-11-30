@@ -64,6 +64,11 @@ export function createApp() {
   app.use('/api', health);
   app.use('/api/webhooks', webhooks);
 
+  // Default for every API response: never stored by browsers or CDNs. Routes opt in to shared caching explicitly.
+  app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   app.use(cookieParser());
   app.use(express.json({ limit: '200kb' }));
   app.use('/api', rateLimit({ name: 'api', windowMs: 60_000, max: 300 }));

@@ -122,9 +122,11 @@ async function openOrders(ctx) {
 
 async function conversion(ctx, range) {
   const r = await one(
-    `SELECT COUNT(DISTINCT CASE WHEN event = 'product_view' THEN visitor_hash END) AS viewers,
-            COUNT(DISTINCT CASE WHEN event = 'order_placed' AND visitor_hash <> '-' THEN visitor_hash END) AS buyers
-       FROM analytics_events WHERE created_at >= ? AND created_at < ?`,
+    // Buyers follow the same test-order rule as revenue: a test-mode order never counts as a conversion.
+    `SELECT COUNT(DISTINCT CASE WHEN e.event = 'product_view' THEN e.visitor_hash END) AS viewers,
+            COUNT(DISTINCT CASE WHEN e.event = 'order_placed' AND e.visitor_hash <> '-' AND ${ctx.notTest()} THEN e.visitor_hash END) AS buyers
+       FROM analytics_events e LEFT JOIN orders o ON o.id = e.order_id
+      WHERE e.created_at >= ? AND e.created_at < ?`,
     [range.from, range.to],
   );
   const viewers = Number(r.viewers);
@@ -495,17 +497,19 @@ export async function discounts(params) {
 export async function funnel(params) {
   const ctx = await ctxFrom(params);
   const r = await one(
-    `SELECT COUNT(DISTINCT CASE WHEN event='product_view' THEN visitor_hash END) AS views,
-            COUNT(DISTINCT CASE WHEN event='add_to_cart' THEN visitor_hash END) AS carts,
-            COUNT(DISTINCT CASE WHEN event='checkout_started' THEN visitor_hash END) AS checkouts,
-            COUNT(DISTINCT CASE WHEN event='order_placed' AND visitor_hash <> '-' THEN visitor_hash END) AS orders
-       FROM analytics_events WHERE created_at >= ? AND created_at < ?`,
+    `SELECT COUNT(DISTINCT CASE WHEN e.event='product_view' THEN e.visitor_hash END) AS views,
+            COUNT(DISTINCT CASE WHEN e.event='add_to_cart' THEN e.visitor_hash END) AS carts,
+            COUNT(DISTINCT CASE WHEN e.event='checkout_started' THEN e.visitor_hash END) AS checkouts,
+            COUNT(DISTINCT CASE WHEN e.event='order_placed' AND e.visitor_hash <> '-' AND ${ctx.notTest()} THEN e.visitor_hash END) AS orders
+       FROM analytics_events e LEFT JOIN orders o ON o.id = e.order_id
+      WHERE e.created_at >= ? AND e.created_at < ?`,
     [ctx.range.from, ctx.range.to],
   );
   const paid = await one(
     `SELECT COUNT(DISTINCT op.visitor_hash) AS n FROM analytics_events op
        JOIN analytics_events pc ON pc.order_id = op.order_id AND pc.event = 'payment_completed'
-      WHERE op.event = 'order_placed' AND op.visitor_hash <> '-' AND op.created_at >= ? AND op.created_at < ?`,
+       JOIN orders o ON o.id = op.order_id
+      WHERE op.event = 'order_placed' AND op.visitor_hash <> '-' AND ${ctx.notTest()} AND op.created_at >= ? AND op.created_at < ?`,
     [ctx.range.from, ctx.range.to],
   );
   const steps = [

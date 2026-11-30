@@ -247,6 +247,10 @@ test('analytics excludes test orders by default and matches the database when in
   const k1 = await owner.get('/api/admin/analytics/kpis?preset=today&compare=none');
   assert.equal(k1.status, 200);
   assert.equal(k1.data.summary.orders, 0, 'test-mode orders are excluded');
+  const conv = k1.data.metrics.find((k) => k.key === 'conversion');
+  assert.ok(!conv || conv.value === null || conv.value === 0, 'a test-mode order is never counted as a conversion');
+  const f1 = await owner.get('/api/admin/analytics/funnel?preset=today');
+  assert.equal(f1.data.steps.find((x) => x.key === 'order_placed').visitors, 0, 'funnel excludes test-mode orders');
   await query('INSERT INTO settings (`key`, value) VALUES (\'analytics\', \'{"include_test_orders":true}\') ON DUPLICATE KEY UPDATE value = VALUES(value)');
   invalidateSettings();
   const k2 = await owner.get('/api/admin/analytics/kpis?preset=last_7_days&compare=none');
@@ -269,6 +273,16 @@ test('analytics excludes test orders by default and matches the database when in
   assert.equal((await owner.get('/api/admin/dashboard?preset=last_30_days')).status, 200);
   await query("DELETE FROM settings WHERE `key` = 'analytics'");
   invalidateSettings();
+});
+
+test('caching: catalogue revalidates every time, private API data is never stored', async () => {
+  const c = client();
+  const list = await c.get('/api/products');
+  assert.match(list.headers.get('cache-control'), /no-cache/);
+  assert.doesNotMatch(list.headers.get('cache-control'), /max-age=[1-9]/);
+  assert.equal((await c.get('/api/cart')).headers.get('cache-control'), 'no-store');
+  assert.match((await owner.get('/api/admin/orders')).headers.get('cache-control'), /no-store/);
+  assert.match((await c.get('/api/admin/orders')).headers.get('cache-control'), /no-store/, 'even error responses');
 });
 
 test('data persists across an application restart', async () => {

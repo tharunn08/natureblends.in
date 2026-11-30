@@ -137,6 +137,13 @@ export default function AdminApp() {
   const { toasts, toast } = useToasts();
   useEffect(() => { get('/api/admin/auth/me').then((r) => setAdmin(r.admin)).catch(() => setAdmin(null)); }, []);
   useEffect(() => { setMobile(false); }, [path]);
+  useEffect(() => {
+    if (!admin) return;
+    const item = NAV.flatMap(([, items]) => items)
+      .filter(([to]) => (to === '/admin' ? path === '/admin' : path.startsWith(to)))
+      .sort((a, b) => b[0].length - a[0].length)[0];
+    document.title = `${item ? item[1] : 'Admin'} — Nature Blends Admin`;
+  }, [admin, path]);
   const can = useCallback((perm) => !!admin && (admin.permissions || []).some((p) => p === '*' || p === perm || (perm === 'catalog:read' && p === 'catalog:write')), [admin]);
   const logout = async () => { await post('/api/admin/auth/logout'); setAdmin(null); navigate('/admin'); };
 
