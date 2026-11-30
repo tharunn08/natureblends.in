@@ -193,6 +193,22 @@ test('admin authentication, roles and audit trail', async () => {
   assert.ok(Number(failed.n) >= 1);
 });
 
+test('one-time owner setup is closed once an admin exists, even with the token', async () => {
+  const { config } = await import('../../src/config.js');
+  const c = client();
+  await c.get('/api/categories');
+  assert.deepEqual((await c.get('/api/admin/auth/setup')).data, { available: false }, 'no token → closed');
+  config.adminSetupToken = 'setup-token-'.padEnd(40, 'x');
+  try {
+    assert.deepEqual((await c.get('/api/admin/auth/setup')).data, { available: false }, 'admins exist → closed');
+    const r = await c.post('/api/admin/auth/setup', { token: config.adminSetupToken, name: 'Eve', email: 'eve@test.local', password: 'Another-pass-2026' });
+    assert.equal(r.status, 404);
+    assert.equal(await one("SELECT id FROM admins WHERE email = 'eve@test.local'"), null);
+  } finally {
+    config.adminSetupToken = '';
+  }
+});
+
 test('admin price change reaches listing, product page and cart — but never past orders', async () => {
   const newPrice = jarVariant.price + 5000;
   const r = await owner.patch(`/api/admin/variants/${jarVariant.id}/price`, { price_paise: newPrice, sale_price_paise: null });

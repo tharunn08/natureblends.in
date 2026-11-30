@@ -69,21 +69,55 @@ const NAV = [
 
 function Login({ onLogin }) {
   const [form, setForm] = useState({ email: '', password: '' });
+  const [setup, setSetup] = useState({ available: false, token: '', name: '', email: '', password: '', confirm: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { document.title = 'Admin sign in — Nature Blends'; }, []);
+  useEffect(() => { get('/api/admin/auth/setup').then((r) => setSetup((s) => ({ ...s, available: !!r.available }))).catch(() => {}); }, []);
+
+  const art = (
+    <div className="art">
+      <img src="/brand/logo-full-white.webp" alt="Nature Blends" style={{ height: 120, width: 'auto', alignSelf: 'flex-start' }} />
+      <h2>Your business, at a glance.</h2>
+      <p style={{ maxWidth: '38ch', color: '#cdbf9f' }}>Orders, inventory, pricing and analytics for natureblends.in — in one calm place.</p>
+    </div>
+  );
+  const eyebrow = <span style={{ fontSize: '.7rem', letterSpacing: '.22em', textTransform: 'uppercase', color: 'var(--a-gold, #bd8e3a)' }}>Nature Blends Admin</span>;
+
+  if (setup.available) {
+    const set = (k) => (e) => setSetup({ ...setup, [k]: e.target.value });
+    return (
+      <div className="a-login">
+        {art}
+        <form onSubmit={async (e) => {
+          e.preventDefault(); setError('');
+          if (setup.password !== setup.confirm) { setError('The two passwords do not match.'); return; }
+          setBusy(true);
+          try { onLogin((await post('/api/admin/auth/setup', { token: setup.token, name: setup.name, email: setup.email, password: setup.password })).admin); } catch (err) { setError(err.message); } finally { setBusy(false); }
+        }}>
+          {eyebrow}
+          <h1>Create the owner account</h1>
+          <p style={{ fontSize: '.85rem', color: '#6d5f50', margin: 0 }}>No admin exists yet. Enter the one-time setup token from the server settings, then choose your own sign-in details. This form disappears once the owner account exists.</p>
+          {error && <div className="a-banner bad" role="alert">{error}</div>}
+          <Field label="Setup token"><input className="a-input" type="password" autoComplete="off" required value={setup.token} onChange={set('token')} /></Field>
+          <Field label="Your name"><input className="a-input" autoComplete="name" required value={setup.name} onChange={set('name')} /></Field>
+          <Field label="Email"><input className="a-input" type="email" autoComplete="username" required value={setup.email} onChange={set('email')} /></Field>
+          <Field label="Password" hint="At least 12 characters, including a letter and a number."><input className="a-input" type="password" autoComplete="new-password" minLength={12} required value={setup.password} onChange={set('password')} /></Field>
+          <Field label="Confirm password"><input className="a-input" type="password" autoComplete="new-password" minLength={12} required value={setup.confirm} onChange={set('confirm')} /></Field>
+          <button className="a-btn" style={{ height: 42 }} disabled={busy}>{busy ? 'Creating…' : 'Create owner account'}</button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="a-login">
-      <div className="art">
-        <img src="/brand/logo-full-white.webp" alt="Nature Blends" style={{ height: 120, width: 'auto', alignSelf: 'flex-start' }} />
-        <h2>Your business, at a glance.</h2>
-        <p style={{ maxWidth: '38ch', color: '#cdbf9f' }}>Orders, inventory, pricing and analytics for natureblends.in — in one calm place.</p>
-      </div>
+      {art}
       <form onSubmit={async (e) => {
         e.preventDefault(); setBusy(true); setError('');
         try { onLogin((await post('/api/admin/auth/login', form)).admin); } catch (err) { setError(err.message); } finally { setBusy(false); }
       }}>
-        <span style={{ fontSize: '.7rem', letterSpacing: '.22em', textTransform: 'uppercase', color: 'var(--a-gold, #bd8e3a)' }}>Nature Blends Admin</span>
+        {eyebrow}
         <h1>Sign in</h1>
         {error && <div className="a-banner bad" role="alert">{error}</div>}
         <Field label="Email"><input className="a-input" type="email" autoComplete="username" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>

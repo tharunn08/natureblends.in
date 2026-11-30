@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { query, one } from '../../db.js';
+import { query, one, transaction } from '../../db.js';
+import { config } from '../../config.js';
 import { validate, httpError } from '../../middleware/http.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
 import { createSession, destroySession, requireAdmin, revokeAllSessions, PERMISSIONS } from '../../middleware/auth.js';
-import { verifyPassword, burnPasswordCheck, hashPassword, passwordProblems } from '../../lib/security.js';
+import { verifyPassword, burnPasswordCheck, hashPassword, passwordProblems, safeEqual, sha256 } from '../../lib/security.js';
 import { audit } from '../../services/audit.js';
 
 const r = Router();
@@ -28,6 +29,44 @@ r.post('/login', ipLimit, acctLimit, validate(z.object({ email: z.string().trim(
   await createSession(req, res, 'admin', admin.id);
   await audit({ ...req, admin }, 'auth.login', { entityType: 'admin', entityId: admin.id, summary: `${admin.name} signed in` });
   res.json({ admin: profile(admin) });
+});
+
+/*
+ * One-time owner setup — the only way to create the first admin without shell access.
+ * Available only while (a) ADMIN_SETUP_TOKEN (32+ chars) is set in the server environment and (b) the admins
+ * table is empty. The person must present that token; there are no default credentials, and once any admin
+ * exists the endpoint is permanently closed (remove the variable afterwards).
+ */
+const setupLimit = rateLimit({ name: 'admin-setup', windowMs: 15 * 60_000, max: 10 });
+const setupAvailable = async () => config.adminSetupToken.length >= 32 && !(await one('SELECT id FROM admins LIMIT 1'));
+
+r.get('/setup', async (_req, res) => res.json({ available: await setupAvailable() }));
+
+r.post('/setup', setupLimit, validate(z.object({
+  token: z.string().min(1).max(200),
+  name: z.string().trim().min(1).max(120),
+  email: z.string().trim().toLowerCase().email().max(190),
+  password: z.string().min(12).max(200),
+})), async (req, res) => {
+  const { token, name, email, password } = req.valid.body;
+  if (!(await setupAvailable())) throw httpError(404, 'Owner setup is not available.');
+  if (!safeEqual(sha256(token), sha256(config.adminSetupToken))) {
+    await audit(req, 'auth.setup_failed', { entityType: 'admin', summary: 'Owner setup attempted with an invalid token' });
+    throw httpError(403, 'The setup token is not correct.');
+  }
+  const problems = passwordProblems(password);
+  if (problems.length) throw httpError(400, `Password needs ${problems.join(', ')}.`);
+  const passwordHash = await hashPassword(password);
+  const adminId = await transaction(async (conn) => {
+    // Lock the (empty) table range so two simultaneous setups cannot both succeed.
+    if (await one('SELECT id FROM admins LIMIT 1 FOR UPDATE', [], conn)) throw httpError(404, 'Owner setup is not available.');
+    const r2 = await query("INSERT INTO admins (name, email, role, password_hash) VALUES (?, ?, 'owner', ?)", [name, email, passwordHash], conn);
+    return r2.insertId;
+  });
+  const admin = await one('SELECT * FROM admins WHERE id = ?', [adminId]);
+  await createSession(req, res, 'admin', admin.id);
+  await audit({ ...req, admin }, 'auth.owner_setup', { entityType: 'admin', entityId: admin.id, summary: `Owner account created for ${email} via one-time setup` });
+  res.status(201).json({ admin: profile(admin) });
 });
 
 r.post('/logout', async (req, res) => {
