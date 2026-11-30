@@ -1,0 +1,37 @@
+{
+  "name": "natureblends",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nature Blends \u2014 e-commerce storefront, admin, analytics and API (React + Vite, Node.js + Express, MySQL)",
+  "license": "UNLICENSED",
+  "type": "module",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "engines": {
+    "node": ">=20.11 <25"
+  },
+  "scripts": {
+    "build": "node scripts/write-version.mjs && npm run build --workspace web",
+    "start": "node server/src/index.js",
+    "dev:api": "npm run dev --workspace server",
+    "dev:web": "npm run dev --workspace web",
+    "lint": "eslint .",
+    "test": "npm test --workspace server",
+    "test:integration": "npm run test:integration --workspace server",
+    "test:e2e": "node tests/e2e/smoke.mjs",
+    "migrate": "npm run migrate --workspace server",
+    "migrate:status": "npm run migrate:status --workspace server",
+    "migrate:check": "npm run migrate:check --workspace server",
+    "seed": "npm run seed --workspace server",
+    "create-admin": "npm run create-admin --workspace server",
+    "backup": "npm run backup --workspace server",
+    "restore": "npm run restore --workspace server",
+    "verify:deploy": "bash deploy/scripts/verify-deployment.sh"
+  },
+  "devDependencies": {
+    "eslint": "^10.1.0",
+    "playwright": "^1.50.0"
+  }
+}

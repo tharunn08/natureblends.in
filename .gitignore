@@ -1,0 +1,23 @@
+# dependencies
+node_modules/
+# build output
+web/dist/
+# runtime data — never commit (lives outside the repo in production)
+storage/
+# database dumps (migrations in server/db/migrations ARE tracked)
+*.sql.gz
+*.sql.gz.sha256
+*.dump.sql
+# secrets
+.env
+.env.*
+!.env.example
+# test artefacts
+tests/e2e/artifacts/
+coverage/
+# OS / editor
+.DS_Store
+*.log
+.idea/
+.vscode/
+server/.version
