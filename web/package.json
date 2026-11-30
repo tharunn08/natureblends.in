@@ -1,0 +1,18 @@
+{
+  "name": "@natureblends/web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nature Blends storefront + admin (React, Vite)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint src"
+  },
+  "dependencies": {
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "vite": "^7.0.0"
+  }
+}
