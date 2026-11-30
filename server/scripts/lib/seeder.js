@@ -1,0 +1,98 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { query, one, transaction, json } from '../../src/db.js';
+import { config } from '../../src/config.js';
+import { categories, products, shippingMethods } from '../../db/seed-data/catalog.js';
+import { DEFAULTS } from '../../src/services/settings.js';
+import { processImage, renditionsExist } from '../../src/lib/images.js';
+
+const SEED_ASSETS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../seed-assets');
+
+/**
+ * Idempotent catalogue seed.
+ *   - Inserts categories, products, variants, images, shipping methods and settings ONLY when missing
+ *     (matched by slug / SKU / code / key). Existing rows are never updated, so admin edits to prices,
+ *     stock, descriptions and images always survive re-seeding and redeploys.
+ *   - Generates image renditions into UPLOAD_DIR only when they are not already there.
+ *   - Never creates admin accounts and never creates orders or customers.
+ */
+export async function seed({ log = console } = {}) {
+  const stats = { categories: 0, products: 0, variants: 0, images: 0, renditions: 0, settings: 0, shipping: 0 };
+
+  for (const c of categories) {
+    const r = await query('INSERT IGNORE INTO categories (name, slug, description, sort_order) VALUES (?, ?, ?, ?)', [c.name, c.slug, c.description, c.sort_order]);
+    stats.categories += r.affectedRows;
+  }
+
+  for (const s of shippingMethods) {
+    const r = await query(
+      'INSERT IGNORE INTO shipping_methods (code, name, description, rate_paise, free_above_paise, eta_text, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [s.code, s.name, s.description, s.rate, s.free_above, s.eta_text, s.sort_order],
+    );
+    stats.shipping += r.affectedRows;
+  }
+
+  for (const [key, value] of Object.entries(DEFAULTS)) {
+    const r = await query('INSERT IGNORE INTO settings (`key`, value) VALUES (?, ?)', [key, json(value)]);
+    stats.settings += r.affectedRows;
+  }
+
+  for (const [pi, p] of products.entries()) {
+    const category = await one('SELECT id FROM categories WHERE slug = ?', [p.category]);
+    if (!category) throw new Error(`Seed category ${p.category} missing`);
+    await transaction(async (conn) => {
+      let product = await one('SELECT id FROM products WHERE slug = ?', [p.slug], conn);
+      if (!product) {
+        const r = await query(
+          `INSERT INTO products (category_id, name, slug, badge, short_description, description, benefits, ingredients, usage_instructions, specifications,
+             status, is_visible, is_featured, length_mm, width_mm, height_mm, seo_title, seo_description, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 1, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(3) - INTERVAL ? SECOND)`,
+          [category.id, p.name, p.slug, p.badge, p.short_description, p.description, json(p.benefits), p.ingredients, p.usage_instructions, json(p.specifications),
+            p.is_featured ? 1 : 0, p.length_mm || null, p.width_mm || null, p.height_mm || null, `${p.name} | Nature Blends`, p.short_description, products.length - pi],
+          conn,
+        );
+        product = { id: r.insertId };
+        stats.products++;
+        for (const [i, img] of (p.images || []).entries()) await addImage(conn, product.id, null, img, i, stats);
+      }
+      for (const [vi, v] of p.variants.entries()) {
+        if (await one('SELECT id FROM product_variants WHERE sku = ?', [v.sku], conn)) continue;
+        const r = await query(
+          `INSERT INTO product_variants (product_id, sku, name, attributes, price_paise, stock, low_stock_threshold, is_active, is_default, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, 10, ?, ?, ?)`,
+          [product.id, v.sku, v.name, json(v.attributes), v.price, v.stock, v.is_active === false ? 0 : 1, v.is_default ? 1 : 0, vi],
+          conn,
+        );
+        stats.variants++;
+        await query("INSERT INTO price_history (variant_id, old_price_paise, new_price_paise, source) VALUES (?, NULL, ?, 'seed')", [r.insertId, v.price], conn);
+        if (v.stock > 0) {
+          await query("INSERT INTO inventory_movements (variant_id, change_qty, stock_after, reason, note) VALUES (?, ?, ?, 'initial', 'Initial seed stock (placeholder)')", [r.insertId, v.stock, v.stock], conn);
+        }
+        for (const [i, img] of (v.images || []).entries()) await addImage(conn, product.id, r.insertId, img, i, stats);
+      }
+    });
+  }
+
+  // Renditions for every seed image key (also repairs a wiped/new UPLOAD_DIR without touching the DB).
+  const keys = new Set(products.flatMap((p) => [...(p.images || []), ...p.variants.flatMap((v) => v.images || [])].map((i) => i.key)));
+  await fs.mkdir(config.uploadDir, { recursive: true });
+  for (const key of keys) {
+    if (await renditionsExist(config.uploadDir, key)) continue;
+    const master = path.join(SEED_ASSETS, `${key}.webp`);
+    await processImage(await fs.readFile(master), config.uploadDir, key);
+    stats.renditions++;
+  }
+
+  log.info('seed_complete', stats);
+  return stats;
+}
+
+async function addImage(conn, productId, variantId, img, sortOrder, stats) {
+  await query(
+    'INSERT INTO product_images (product_id, variant_id, storage_key, original_filename, alt_text, sort_order, is_primary) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [productId, variantId, img.key, img.file.slice(0, 200), img.alt, sortOrder, img.primary ? 1 : 0],
+    conn,
+  );
+  stats.images++;
+}
