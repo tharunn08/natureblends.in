@@ -26,9 +26,14 @@ seconds"*. The app used to run migrations and seeding, and generate any missing 
 listening. When that took longer than 3 s (new images, a slow database connection), the site answered 503 until
 someone restarted it.
 
-**Fixed:** the server now listens immediately. While migrations and seeding run (normally under a second), a startup
-gate answers `503 Retry-After: 5`, with a "back in a moment" page that refreshes itself. `/api/health` stays 200
-and `/api/health/ready` reports `starting`. Image renditions are generated in the background after the store opens.
+Hostinger's LiteSpeed runner (`lsnode`) also stops idle app processes after 300 s ("no request in 300 seconds,
+exit") and starts a new one when the next visitor arrives, passing that request straight to it. Every cold start
+has to be fast.
+
+**Fixed:** the server now listens immediately. Requests that arrive while migrations and seeding run (normally
+~0.1 s) are held and then served, not refused. Only if startup overruns 25 s do they get `503 Retry-After: 5`, with
+a "back in a moment" page that refreshes itself. `/api/health` always answers. Image renditions are generated in the
+background after the store opens.
 The app also retries a busy port for 30 s and drops keep-alive sockets on SIGTERM.
 
 If a 503 ever persists: hPanel → Websites → natureblends.in → **Node.js → Restart**, then check the runtime logs

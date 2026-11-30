@@ -318,22 +318,30 @@ test('caching: catalogue revalidates every time, private API data is never store
   assert.match((await c.get('/api/admin/orders')).headers.get('cache-control'), /no-store/, 'even error responses');
 });
 
-test('startup gate: liveness stays up, everything else answers 503 until startup finishes', async () => {
+test('startup gate: requests wait for startup (liveness never does); 503 only if startup overruns', async () => {
   const { startup, beginStartup, markReady } = await import('../../src/lib/startup.js');
   const c = client();
+  // Held, then served once startup completes
+  beginStartup();
+  assert.equal((await c.get('/api/health')).status, 200, 'liveness answers while starting');
+  const pending = c.get('/api/products');
+  await new Promise((r) => setTimeout(r, 150));
+  markReady();
+  assert.equal((await pending).status, 200, 'request that arrived during startup is served, not refused');
+  // Startup overrunning the wait limit → 503 with Retry-After
+  const saved = startup.waitMs;
+  startup.waitMs = 50;
   beginStartup();
   try {
-    assert.equal((await c.get('/api/health')).status, 200);
-    assert.equal((await c.get('/api/health/ready')).status, 503);
     const api = await c.get('/api/products');
     assert.equal(api.status, 503);
     assert.equal(api.headers.get('retry-after'), '5');
     assert.equal((await c.get('/')).status, 503);
   } finally {
+    startup.waitMs = saved;
     markReady();
   }
-  assert.equal(startup.ready, true);
-  assert.equal((await c.get('/api/products')).status, 200);
+  assert.equal((await c.get('/api/health/ready')).status, 200);
 });
 
 test('data persists across an application restart', async () => {
