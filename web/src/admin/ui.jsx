@@ -33,6 +33,7 @@ export function InfoTip({ text }) {
 
 export function Delta({ value, invert = false, points = false }) {
   if (value === null || value === undefined || Number.isNaN(value)) return <span className="delta flat" title="No comparable value">— new</span>;
+  if (Math.abs(value) < 0.05) return <span className="delta flat" title="Same as the comparison period">No change</span>;
   const up = value > 0.05;
   const down = value < -0.05;
   const good = invert ? down : up;
@@ -147,6 +148,7 @@ export function useRangeParams(defaults = { preset: 'last_30_days', compare: 'pr
     granularity: q.get('granularity') || 'auto',
     categoryId: q.get('categoryId') || undefined,
     productId: q.get('productId') || undefined,
+    test: q.get('test') || undefined,
   };
   return [params, setQ, q];
 }
@@ -174,6 +176,17 @@ export function RangeControls({ params, set, showGranularity = false }) {
         </div>
       )}
     </>
+  );
+}
+
+/** Real orders only (default) vs including test-mode orders — a per-view switch that leaves Settings unchanged. */
+export function TestOrdersToggle({ params, set, available, always = false }) {
+  if (!always && !available && params.test !== '1') return null;
+  return (
+    <div className="seg" role="group" aria-label="Test orders">
+      <button type="button" aria-pressed={params.test !== '1'} onClick={() => set({ test: null })}>Real orders</button>
+      <button type="button" aria-pressed={params.test === '1'} onClick={() => set({ test: '1' })}>Include test{available ? ` (${available})` : ''}</button>
+    </div>
   );
 }
 

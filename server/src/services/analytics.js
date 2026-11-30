@@ -10,6 +10,7 @@ import {
   resolveRange, comparisonRange, autoGranularity, bucketKeys, bucketSql, bucketSqlParamCount, tzOffsetMinutes, pctChange,
 } from '../lib/periods.js';
 import { buildInsights } from '../lib/insights.js';
+import { config } from '../config.js';
 
 export const METRIC_DEFINITIONS = {
   gross_revenue: 'Gross revenue: sum of item prices × quantities on counted orders, before discounts. Prices include GST. Excludes shipping.',
@@ -33,7 +34,7 @@ async function ctxFrom(params = {}) {
   const range = resolveRange({ preset: params.preset, from: params.from, to: params.to, timeZone });
   const prev = comparisonRange(range, params.compare || 'previous_period');
   const granularity = !params.granularity || params.granularity === 'auto' ? autoGranularity(range.days) : params.granularity;
-  const includeTest = !!settings.analytics.include_test_orders;
+  const includeTest = params.test === '1' ? true : params.test === '0' ? false : !!settings.analytics.include_test_orders;
   const counted = (a = 'o') => `${a}.status IN (${COUNTED_STATUSES.map((s) => `'${s}'`).join(',')})${includeTest ? '' : ` AND ${a}.payment_method <> 'test'`}`;
   const notTest = (a = 'o') => (includeTest ? '1=1' : `${a}.payment_method <> 'test'`);
   return {
@@ -155,6 +156,10 @@ export async function kpis(params) {
     range: publicRange(ctx.range),
     comparison: ctx.prev ? publicRange(ctx.prev) : null,
     includesTestOrders: ctx.includeTest,
+    testOrdersInRange: Number((await one(
+      "SELECT COUNT(*) AS n FROM orders WHERE payment_method = 'test' AND placed_at >= ? AND placed_at < ?",
+      [ctx.range.from, ctx.range.to],
+    )).n),
     summary: cur,
     metrics: [
       metric('gross_revenue', cur.grossRevenue, prev?.grossRevenue, { format: 'money', spark: spark.map((b) => b.grossRevenue) }),
@@ -606,10 +611,87 @@ export async function activityFeed(limit = 30) {
   return rows.map((r) => ({ ...r, amount: r.amount === null ? null : Number(r.amount) }));
 }
 
+/* ─────────────── Store traffic (first-party events) ─────────────── */
+
+async function trafficTotals(range) {
+  const r = await one(
+    `SELECT COUNT(DISTINCT visitor_hash) AS visitors,
+            SUM(event = 'product_view') AS views,
+            COUNT(DISTINCT CASE WHEN event = 'product_view' THEN visitor_hash END) AS viewers,
+            SUM(event = 'add_to_cart') AS carts,
+            SUM(event = 'checkout_started') AS checkouts
+       FROM analytics_events WHERE created_at >= ? AND created_at < ? AND visitor_hash <> '-'`,
+    [range.from, range.to],
+  );
+  return { visitors: Number(r.visitors), views: Number(r.views || 0), viewers: Number(r.viewers), carts: Number(r.carts || 0), checkouts: Number(r.checkouts || 0) };
+}
+
+export async function traffic(params) {
+  const ctx = await ctxFrom(params);
+  const g = ctx.range.days <= 120 ? 'day' : 'week';
+  const keys = bucketKeys(ctx.range, g, ctx.timeZone);
+  const [cur, prev, series, top] = await Promise.all([
+    trafficTotals(ctx.range),
+    ctx.prev ? trafficTotals(ctx.prev) : null,
+    query(
+      `SELECT ${bucketSql('e.created_at', g)} AS k, COUNT(DISTINCT e.visitor_hash) AS visitors, SUM(e.event = 'product_view') AS views
+         FROM analytics_events e WHERE e.created_at >= ? AND e.created_at < ? AND e.visitor_hash <> '-' GROUP BY k`,
+      [...Array(bucketSqlParamCount(g)).fill(ctx.offset), ctx.range.from, ctx.range.to],
+    ),
+    query(
+      `SELECT p.id AS product_id, p.name, p.slug,
+              COUNT(DISTINCT CASE WHEN e.event = 'product_view' THEN e.visitor_hash END) AS viewers,
+              SUM(e.event = 'product_view') AS views,
+              COUNT(DISTINCT CASE WHEN e.event = 'add_to_cart' THEN e.visitor_hash END) AS carters
+         FROM analytics_events e JOIN products p ON p.id = e.product_id
+        WHERE e.created_at >= ? AND e.created_at < ? AND e.visitor_hash <> '-' AND e.event IN ('product_view','add_to_cart')
+        GROUP BY p.id, p.name, p.slug ORDER BY viewers DESC, views DESC LIMIT 8`,
+      [ctx.range.from, ctx.range.to],
+    ),
+  ]);
+  const byKey = Object.fromEntries(series.map((r) => [r.k, r]));
+  const change = (k) => (prev ? pctChange(cur[k], prev[k]) : null);
+  return {
+    range: publicRange(ctx.range),
+    granularity: g,
+    totals: cur,
+    previous: prev,
+    change: { visitors: change('visitors'), views: change('views'), carts: change('carts'), checkouts: change('checkouts') },
+    series: keys.map((k) => ({ key: k, visitors: Number(byKey[k]?.visitors || 0), views: Number(byKey[k]?.views || 0) })),
+    topViewed: top.map((r) => ({ productId: r.product_id, name: r.name, slug: r.slug, viewers: Number(r.viewers), views: Number(r.views), carters: Number(r.carters), cartRate: Number(r.viewers) ? (Number(r.carters) / Number(r.viewers)) * 100 : 0 })),
+    note: 'Visitors are counted from first-party events (a hashed, anonymous visitor id). Admin pages and bots without cookies are not counted.',
+  };
+}
+
+/* ─────────────── Launch checklist ─────────────── */
+
+export async function readiness() {
+  const settings = await getSettings();
+  const [incomplete, realOrders, products, admins] = await Promise.all([
+    one(`SELECT COUNT(*) AS n FROM products WHERE status = 'active'
+          AND (JSON_SEARCH(specifications, 'one', '') IS NOT NULL OR description LIKE '%[TO CONFIRM]%' OR ingredients LIKE '%[TO CONFIRM]%')`),
+    one(`SELECT COUNT(*) AS n FROM orders WHERE payment_method <> 'test' AND status IN (${COUNTED_STATUSES.map((s) => `'${s}'`).join(',')})`),
+    one("SELECT COUNT(*) AS n FROM products WHERE status = 'active'"),
+    one('SELECT COUNT(*) AS n FROM admins WHERE is_active = 1'),
+  ]);
+  const policiesReviewed = !!settings['content.policies']?.reviewed;
+  const steps = [
+    { key: 'prices', label: 'Set your real prices', done: !settings.pricing?.placeholder, href: '/admin/pricing', hint: 'Prices are placeholders until you mark them final in Settings → Pricing.' },
+    { key: 'tax', label: 'Confirm GST rates', done: !settings.tax?.placeholder, href: '/admin/settings', hint: 'GST is set to a placeholder 18% inclusive rate.' },
+    { key: 'details', label: 'Complete product details', done: Number(incomplete.n) === 0, href: '/admin/products', hint: Number(incomplete.n) ? `${incomplete.n} of ${products.n} products have empty fields (net contents, volume or ingredients).` : 'Every active product is complete.' },
+    { key: 'policies', label: 'Review your policies', done: policiesReviewed, href: '/admin/content', hint: policiesReviewed ? 'Policies are marked as reviewed.' : 'Privacy, terms, shipping and returns are drafts — edit them and mark them reviewed in Content.' },
+    { key: 'payments', label: 'Turn on online payments', done: config.payments.mode === 'razorpay', href: '/admin/settings', hint: 'Checkout runs in test mode until Razorpay keys are added on the server.' },
+    { key: 'team', label: 'Invite your team', done: Number(admins.n) > 1, href: '/admin/security', hint: 'Add staff or managers with their own logins and permissions.', optional: true },
+    { key: 'first_order', label: 'Receive your first real order', done: Number(realOrders.n) > 0, href: '/admin/orders', hint: 'Test-mode orders do not count.' },
+  ];
+  const required = steps.filter((s) => !s.optional);
+  return { steps, done: required.filter((s) => s.done).length, total: required.length, complete: required.every((s) => s.done) };
+}
+
 export async function dashboard(params) {
-  const [k, t, pipe, perf, inv, recent, activity, ins, cats, geo] = await Promise.all([
+  const [k, t, pipe, perf, inv, recent, activity, ins, cats, geo, traf, ready] = await Promise.all([
     kpis(params), trend(params), pipeline(params), productPerformance(params, { limit: 60 }), inventoryAnalytics(params),
-    recentOrders(8), activityFeed(25), insights(params), categoryPerformance(params), geography(params),
+    recentOrders(8), activityFeed(25), insights(params), categoryPerformance(params), geography(params), traffic(params), readiness(),
   ]);
   const sold = perf.products.filter((p) => p.units_cur > 0);
   return {
@@ -628,5 +710,7 @@ export async function dashboard(params) {
     recentOrders: recent,
     activity,
     insights: ins,
+    traffic: traf,
+    readiness: ready,
   };
 }

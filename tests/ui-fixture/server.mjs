@@ -57,7 +57,9 @@ function card(p) {
   const img = cardImage(p);
   return {
     id: p.id, slug: p.slug, name: p.name, badge: p.badge, shortDescription: p.short_description, category: { slug: p.cat.slug, name: p.cat.name },
-    image: img ? { key: img.storage_key, alt: img.alt_text } : null, priceFrom: Math.min(...prices), regularFrom: Math.min(...act.map((v) => v.price_paise)),
+    image: img ? { key: img.storage_key, alt: img.alt_text } : null,
+    hoverImage: (() => { const def = p.variants.find((v) => v.is_default) || p.variants[0]; const h = p.images.find((i) => i.storage_key !== img?.storage_key && (i.variant_id === null || i.variant_id === def.id)); return h ? { key: h.storage_key } : null; })(),
+    priceFrom: Math.min(...prices), regularFrom: Math.min(...act.map((v) => v.price_paise)),
     priceVaries: Math.min(...prices) !== Math.max(...prices), onSale: false, inStock: act.some((v) => v.stock > 0), variantCount: act.length,
     defaultVariantId: (act.find((v) => v.is_default) || act[0]).id, isFeatured: !!p.is_featured, createdAt: p.created_at,
   };
@@ -245,9 +247,32 @@ function insightsA(q) {
 const pipeline = (q) => { const c = ctxOf(q); return ['pending', 'confirmed', 'processing', 'packed', 'shipped', 'delivered', 'cancelled', 'returned'].map((s) => { const os = orders.filter((o) => o.status === s && inRange(o.placed_at, c.range)); return { status: s, orders: os.length, value: os.reduce((a, o) => a + o.total, 0) }; }); };
 const recent = () => [...orders].reverse().slice(0, 8).map((o) => ({ id: o.id, order_number: o.order_number, customer_name: o.customer_name, placed_at: o.placed_at, total_paise: o.total, status: o.status, payment_status: o.payment_status, payment_method: o.payment_method, items: o.items.reduce((s, i) => s + i.qty, 0) }));
 const activity = () => [...orders].reverse().slice(0, 12).map((o, i) => ({ type: i % 4 === 1 ? 'status' : 'order', at: o.placed_at, ref: o.order_number, title: i % 4 === 1 ? `${o.order_number}: packed → shipped` : `New order ${o.order_number}`, amount: i % 4 === 1 ? null : o.total, who: i % 4 === 1 ? 'Demo Admin' : o.customer_name.split(' ')[0], meta: o.payment_method }));
+function trafficA(q) {
+  const t = trend(q);
+  const ser = t.current.map((b, i) => ({ key: b.key, visitors: 38 + ((i * 37) % 55) + b.orders * 6, views: 85 + ((i * 53) % 80) + b.orders * 11 }));
+  const sum = (k) => ser.reduce((s, b) => s + b[k], 0);
+  const totals = { visitors: sum('visitors'), views: sum('views'), viewers: Math.round(sum('visitors') * 0.82), carts: Math.round(sum('visitors') * 0.11), checkouts: Math.round(sum('visitors') * 0.05) };
+  const previous = { visitors: Math.round(totals.visitors * 0.92), views: Math.round(totals.views * 0.89), viewers: 0, carts: Math.round(totals.carts * 1.03), checkouts: Math.round(totals.checkouts * 0.95) };
+  return {
+    demo: true, range: t.range, granularity: t.granularity, totals, previous,
+    change: { visitors: pctChange(totals.visitors, previous.visitors), views: pctChange(totals.views, previous.views), carts: pctChange(totals.carts, previous.carts), checkouts: pctChange(totals.checkouts, previous.checkouts) },
+    series: ser,
+    topViewed: products.slice(0, 8).map((p, i) => ({ productId: p.id, name: p.name, slug: p.slug, viewers: 320 - i * 31, views: 410 - i * 37, carters: 40 - i * 4, cartRate: ((40 - i * 4) / (320 - i * 31)) * 100 })),
+    note: 'Demo traffic for interface review.',
+  };
+}
+const readinessA = () => ({ done: 2, total: 6, complete: false, steps: [
+  { key: 'prices', label: 'Set your real prices', done: false, href: '/admin/pricing', hint: 'Prices are placeholders until you mark them final in Settings → Pricing.' },
+  { key: 'tax', label: 'Confirm GST rates', done: true, href: '/admin/settings', hint: 'GST rates confirmed.' },
+  { key: 'details', label: 'Complete product details', done: false, href: '/admin/products', hint: '9 of 15 products have empty fields (net contents, volume or ingredients).' },
+  { key: 'policies', label: 'Review your policies', done: true, href: '/admin/content', hint: 'Policies are marked as reviewed.' },
+  { key: 'payments', label: 'Turn on online payments', done: false, href: '/admin/settings', hint: 'Checkout runs in test mode until Razorpay keys are added on the server.' },
+  { key: 'team', label: 'Invite your team', done: false, href: '/admin/security', hint: 'Add staff or managers with their own logins and permissions.', optional: true },
+  { key: 'first_order', label: 'Receive your first real order', done: false, href: '/admin/orders', hint: 'Test-mode orders do not count.' },
+] });
 function dashboard(q) {
   const perf = productPerf(q); const sold = perf.products.filter((p) => p.units_cur > 0); const inv = inventory(q); const geo = geography(q);
-  return { ...kpis(q), trend: trend(q), pipeline: pipeline(q), products: { topRevenue: sold.slice(0, 6), topUnits: [...sold].sort((a, b) => b.units_cur - a.units_cur).slice(0, 6), declining: perf.products.filter((p) => p.units_prev > p.units_cur).slice(0, 5), noRecentSales: perf.products.filter((p) => p.units_cur === 0).slice(0, 8) }, inventory: { totals: inv.totals, lowStock: inv.lowStock, fastMovers: inv.fastMovers, slowMovers: inv.slowMovers, movements: inv.movements, valueDefinition: inv.valueDefinition }, categories: catPerf(q).categories, geography: { states: geo.states.slice(0, 8), cities: geo.cities.slice(0, 8) }, recentOrders: recent(), activity: activity(), insights: insightsA(q) };
+  return { ...kpis(q), trend: trend(q), pipeline: pipeline(q), products: { topRevenue: sold.slice(0, 6), topUnits: [...sold].sort((a, b) => b.units_cur - a.units_cur).slice(0, 6), declining: perf.products.filter((p) => p.units_prev > p.units_cur).slice(0, 5), noRecentSales: perf.products.filter((p) => p.units_cur === 0).slice(0, 8) }, inventory: { totals: inv.totals, lowStock: inv.lowStock, fastMovers: inv.fastMovers, slowMovers: inv.slowMovers, movements: inv.movements, valueDefinition: inv.valueDefinition }, categories: catPerf(q).categories, geography: { states: geo.states.slice(0, 8), cities: geo.cities.slice(0, 8) }, recentOrders: recent(), activity: activity(), insights: insightsA(q), traffic: trafficA(q), readiness: readinessA(), testOrdersInRange: 3 };
 }
 
 /* ── Storefront cart (in-memory, single shopper) ── */
@@ -309,7 +334,7 @@ const server = http.createServer(async (req, res) => {
     const owner = { id: 1, name: 'Demo Owner', email: 'owner@example.com', role: 'owner', mustChangePassword: false, permissions: ['*'] };
     if (p === '/api/admin/auth/me' || p === '/api/admin/auth/login') return send(res, 200, { admin: owner });
     if (p === '/api/admin/dashboard') return send(res, 200, dashboard(q));
-    const sections = { kpis, trend, orders: ordersA, products: productPerf, categories: catPerf, customers: customersA, inventory, geography, discounts, insights: insightsA, funnel: () => ({ demo: true, tracked: false, steps: [], note: 'Funnel needs real tracked events.' }) };
+    const sections = { kpis, trend, orders: ordersA, products: productPerf, categories: catPerf, customers: customersA, inventory, geography, discounts, insights: insightsA, traffic: trafficA, funnel: () => ({ demo: true, tracked: false, steps: [], note: 'Funnel needs real tracked events.' }) };
     if (p === '/api/admin/analytics/definitions') return send(res, 200, { definitions: METRIC_DEFINITIONS });
     if (p.startsWith('/api/admin/analytics/')) return send(res, 200, sections[p.split('/')[4]](q));
     if (p === '/api/admin/products') return send(res, 200, { products: products.map((x) => { const act = x.variants.filter((v) => v.is_active); return { id: x.id, name: x.name, slug: x.slug, status: 'active', is_visible: 1, is_featured: x.is_featured ? 1 : 0, badge: x.badge, updated_at: x.created_at, category: x.cat.name, category_id: x.category_id, variants: x.variants.length, active_variants: act.length, stock: act.reduce((s, v) => s + v.stock, 0), price_min: Math.min(...act.map(effective)), price_max: Math.max(...act.map(effective)), low_variants: act.filter((v) => v.stock <= 10).length, image_key: cardImage(x)?.storage_key, images: x.images.length }; }) });

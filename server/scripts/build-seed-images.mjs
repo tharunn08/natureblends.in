@@ -27,7 +27,8 @@ const CATALOGUE_SOURCES = {
   'catalogue-page-3:gayatri-japamala-pack': 'japamala.png',
 };
 
-const manifest = imageManifest();
+// Packshots come from the catalogue PDF and are built by build-packshots.mjs (run it after this script).
+const manifest = imageManifest().filter((m) => !m.file.startsWith('catalogue-packshot:'));
 const zipFiles = (await fs.readdir(srcDir)).filter((f) => /\.(jpe?g|png|webp)$/i.test(f)).sort();
 const mappedFiles = new Set(manifest.map((m) => m.file));
 const unmapped = zipFiles.filter((f) => !mappedFiles.has(f));

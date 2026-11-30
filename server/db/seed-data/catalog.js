@@ -92,7 +92,10 @@ const jar = (name, { premium = false, file }) => {
         is_default: true,
       },
     ],
-    images: [{ file, key: `products/${slug}`, alt: `${name} Sacred Dhoop — dhoop batti in a reusable glass jar`, primary: true }],
+    images: [
+      { file, key: `products/${slug}`, alt: `${name} Sacred Dhoop — dhoop batti in a reusable glass jar`, primary: true },
+      packshot(slug, `${name} Sacred Dhoop glass jar — product shot`),
+    ],
   };
 };
 
@@ -112,6 +115,13 @@ const SCENT_NOTES = {
 const fileSlug = (s) => s.replace(/\s+/g, '_');
 const keySlug = (s) => s.toLowerCase().replace(/\s+/g, '-');
 const skuPart = (s) => s.replace(/\s+/g, '').toUpperCase();
+
+/**
+ * Clean packshot cut out of the brand catalogue PDF (transparent product photo placed on a warm white canvas),
+ * used as the second gallery image. `gallery: true` lets the seeder add these once to databases seeded earlier.
+ * Sources are listed in CATALOGUE_PACKSHOTS (server/scripts/build-packshots.mjs) and docs/IMAGE_MAPPING.md.
+ */
+const packshot = (key, alt) => ({ file: `catalogue-packshot:${key}`, key: `products/${key}-packshot`, alt, gallery: true });
 
 const DIFFUSER_SCENTS = ['Chandan', 'Night Queen', 'Petals', 'Mystic', 'Citrus Rush', 'Golden Leaf', 'Hues'];
 const SPRAY_SCENTS = ['Golden Leaf', 'Citrus Rush', 'Petals', 'Royale', 'Zen', 'Night Queen', 'Hues'];
@@ -153,7 +163,10 @@ export const products = [
       variants: [
         { sku: `NB-GDB-${skuPart(name)}-12`, name: 'Box of 12', attributes: { pack: 'Box of 12' }, price: 14900, stock: 80, is_default: true },
       ],
-      images: [{ file, key: `products/${slug}`, alt: `${name} Gomaya Dhoop Batti box`, primary: true }],
+      images: [
+        { file, key: `products/${slug}`, alt: `${name} Gomaya Dhoop Batti box`, primary: true },
+        packshot(slug, `${name} Gomaya Dhoop Batti box — product shot`),
+      ],
     };
   }),
 
@@ -183,7 +196,10 @@ export const products = [
       variants: [
         { sku: `NB-DC-${skuPart(name)}-12`, name: 'Box of 12 cups', attributes: { pack: '12 cups' }, price: 19900, stock: 60, is_default: true },
       ],
-      images: [{ file, key: `products/${slug}`, alt: `${name} ${label} — box of 12`, primary: true }],
+      images: [
+        { file, key: `products/${slug}`, alt: `${name} ${label} — box of 12`, primary: true },
+        packshot(slug, `${name} ${label} box — product shot`),
+      ],
     };
   }),
 
@@ -251,6 +267,7 @@ export const products = [
           alt: `${scent} hanging car diffuser — glass bottle with wooden cap`,
           primary: true,
         },
+        packshot(`hanging-car-diffuser-${keySlug(scent)}`, `${scent} hanging car diffuser — product shot`),
       ],
     })),
     images: [],
@@ -286,6 +303,8 @@ export const products = [
         key: `products/fragrance-card-${keySlug(scent)}`,
         alt: `${scent} shield-shaped hanging fragrance card`,
       };
+      const sprayShot = packshot(`car-perfume-spray-${keySlug(scent)}`, `${scent} 10ml car perfume spray — product shot`);
+      const cardShot = packshot(`fragrance-card-${keySlug(scent)}`, `${scent} fragrance card — product shot`);
       return [
         {
           sku: `NB-CPS-${skuPart(scent)}-SET`,
@@ -294,7 +313,7 @@ export const products = [
           price: 34900,
           stock: 40,
           is_default: i === 0,
-          images: [{ ...card, primary: true }, { ...spray }],
+          images: [{ ...card, primary: true }, { ...spray }, cardShot, sprayShot],
         },
         {
           sku: `NB-CPS-${skuPart(scent)}-SPRAY`,
@@ -303,7 +322,7 @@ export const products = [
           price: 29900,
           stock: 0,
           is_active: false,
-          images: [{ ...spray, primary: true }],
+          images: [{ ...spray, primary: true }, sprayShot],
         },
         {
           sku: `NB-CPS-${skuPart(scent)}-CARD`,
@@ -312,7 +331,7 @@ export const products = [
           price: 9900,
           stock: 0,
           is_active: false,
-          images: [{ ...card, primary: true }],
+          images: [{ ...card, primary: true }, cardShot],
         },
       ];
     }),

@@ -151,4 +151,6 @@ export const analyticsQuery = z.object({
   granularity: z.enum(['auto', 'day', 'week', 'month', 'quarter', 'year']).default('auto'),
   categoryId: id.optional(),
   productId: id.optional(),
+  // Per-view override of Settings → Analytics → include test orders ('1' include, '0' exclude).
+  test: z.enum(['0', '1']).optional(),
 });

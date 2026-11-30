@@ -34,6 +34,31 @@ timezone (`store.timezone`, default **Asia/Kolkata**): e.g. "Today" = 00:00–24
 | Category order contribution | Share of orders containing ≥ 1 item of the category (orders can count in several categories) |
 | Coupon revenue | Value of orders that used the coupon — **not** causal attribution |
 
+## Real orders vs test orders (per view)
+
+Dashboard and Analytics have a **Real orders / Include test** switch (`?test=1`). It changes only the current
+view; the stored default stays in Settings → Analytics. Every revenue, order, customer, conversion and funnel
+figure follows the same rule, and the dashboard shows how many test orders fall in the selected range.
+
+## Store traffic
+
+| Figure | Definition |
+|---|---|
+| Visitors | Distinct anonymous visitor ids (hashed first-party cookie) with any tracked event in the period |
+| Product views | Number of product-page opens (`product_view` events) |
+| Added to cart | Number of add-to-cart actions |
+| Checkouts started | Number of visits to checkout with items in the cart |
+| Most viewed products | Unique viewers per product, and the share of those viewers who added it to the cart |
+
+Admin pages are not tracked, and visitors who block cookies are not counted.
+
+## Launch checklist
+
+Until the required steps are done, the dashboard shows **Get ready to sell**: final prices
+(Settings → Pricing), confirmed GST (Settings → Tax), complete product details (no empty specification values or
+`[TO CONFIRM]`), reviewed policies (Content → Policies), live online payments (Razorpay keys on the server), and the
+first real (non-test) order. Inviting a team member is listed as optional.
+
 ## Comparison periods
 
 - *Previous period*: same number of days immediately before the range.

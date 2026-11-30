@@ -29,6 +29,7 @@ export function ProductCard({ product, index = 0 }) {
     <article className="card" style={{ animationDelay: `${Math.min(index, 8) * 40}ms` }}>
       <Link to={href} className="media" aria-label={product.name}>
         <img src={imageUrl(product.image?.key, 'sq600')} srcSet={srcSet(product.image?.key)} sizes="(max-width: 900px) 50vw, 300px" alt={product.image?.alt || product.name} loading={index < 4 ? 'eager' : 'lazy'} width="600" height="600" />
+        {product.hoverImage && <img className="alt" src={imageUrl(product.hoverImage.key, 'sq600')} alt="" aria-hidden="true" loading="lazy" width="600" height="600" />}
         <span className="badges">
           {!product.inStock && <span className="badge out">Sold out</span>}
           {product.onSale && <span className="badge gold">Sale</span>}

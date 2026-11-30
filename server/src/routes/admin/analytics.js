@@ -23,6 +23,7 @@ const SECTIONS = {
   geography: A.geography,
   discounts: A.discounts,
   funnel: A.funnel,
+  traffic: A.traffic,
   insights: A.insights,
   pipeline: async (p) => ({ pipeline: await A.pipeline(p) }),
 };

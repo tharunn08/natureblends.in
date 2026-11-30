@@ -3,7 +3,7 @@ import { Link, useRouter } from '../lib/router.jsx';
 import { useFetch } from '../store/StoreContext.jsx';
 import { money, moneyShort, count, relative, dateTime } from '../lib/format.js';
 import { TrendChart, BarList, ShareBar, EmptyChart, SLOTS } from './charts.jsx';
-import { PageHead, KpiTile, Status, Skel, useRangeParams, RangeControls, rangeQuery, bucketLabel, useAdmin, InfoTip } from './ui.jsx';
+import { PageHead, KpiTile, Status, Skel, useRangeParams, RangeControls, rangeQuery, bucketLabel, useAdmin, InfoTip, Delta, TestOrdersToggle } from './ui.jsx';
 
 const FEED_ICON = {
   order: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M5 7h14l-1.2 12H6.2L5 7Z" /></svg>,
@@ -36,7 +36,9 @@ export function SalesTrend({ trend, metric, setMetric, height = 280 }) {
           {METRICS.map(([k, l]) => <button key={k} type="button" aria-pressed={metric === k} onClick={() => setMetric(k)}>{l}</button>)}
         </div>
       </div>
-      <TrendChart series={series} labels={labels} height={height} format={(v, axis) => (axis ? m[3](v) : m[2](v))} />
+      {total === 0 && !(trend.previous || []).some((b) => b[metric])
+        ? <EmptyChart title="No sales in this period yet">Confirmed orders appear here by day. Test-mode orders are left out unless you switch to “Include test”.</EmptyChart>
+        : <TrendChart series={series} labels={labels} height={height} format={(v, axis) => (axis ? m[3](v) : m[2](v))} />}
     </div>
   );
 }
@@ -54,18 +56,23 @@ export default function Dashboard() {
   if (!analytics) return <StaffHome />;
   return (
     <>
-      <PageHead title={`${greet}, ${admin.name.split(' ')[0]}`} sub="Business command centre — every figure is calculated live from your orders database.">
+      <PageHead title={`${greet}, ${admin.name.split(' ')[0]}`} sub="Live business overview — every figure is calculated from your orders database.">
+        <TestOrdersToggle params={params} set={set} available={data?.testOrdersInRange} />
         <RangeControls params={params} set={set} />
         <button type="button" className="a-btn sec" onClick={reload}>Refresh</button>
       </PageHead>
       {error && <div className="a-banner bad">{error.message}</div>}
       {data?.demo && <div className="a-banner demo">DEMO DATA — generated fixture for interface review only. Not connected to the production database.</div>}
-      {data?.includesTestOrders && <div className="a-banner warn">Test-mode orders are included in these figures (Settings → Analytics).</div>}
+      {data?.includesTestOrders && <div className="a-banner warn">Test-mode orders are included in these figures — switch to “Real orders” for true business numbers.</div>}
       {loading && !data ? <><Skel h={120} /><Skel h={320} /></> : data && (
         <>
+          {data.readiness && !data.readiness.complete && <LaunchChecklist r={data.readiness} />}
+
           <section className="kpis" aria-label="Key metrics">
             {data.metrics.map((m, i) => <KpiTile key={m.key} m={m} hero={i === 1} />)}
           </section>
+
+          {data.traffic && <TrafficRow traffic={data.traffic} q={q} />}
 
           <div className="g-12">
             <div className="a-card c-8">
@@ -172,6 +179,87 @@ export default function Dashboard() {
         </>
       )}
     </>
+  );
+}
+
+const CHECK = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>;
+
+function LaunchChecklist({ r }) {
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem('nb_admin_hide_checklist') === String(r.done); } catch { return false; } });
+  if (hidden) return null;
+  const pct = Math.round((r.done / r.total) * 100);
+  return (
+    <section className="a-card launch" aria-label="Launch checklist">
+      <div className="launch-head">
+        <div>
+          <h3>Get ready to sell</h3>
+          <p className="muted">{r.done} of {r.total} launch steps done — finish these to take real orders with confidence.</p>
+        </div>
+        <div className="launch-progress" aria-label={`${pct}% complete`}>
+          <span style={{ width: `${pct}%` }} />
+        </div>
+        <button type="button" className="a-btn ghost sm" onClick={() => { try { localStorage.setItem('nb_admin_hide_checklist', String(r.done)); } catch { /* storage unavailable */ } setHidden(true); }}>Hide</button>
+      </div>
+      <ol className="launch-steps">
+        {r.steps.map((s) => (
+          <li key={s.key} className={s.done ? 'done' : ''}>
+            <span className="tick" aria-hidden="true">{s.done ? CHECK : null}</span>
+            <span className="txt"><strong>{s.label}{s.optional ? <em> · optional</em> : null}</strong><span>{s.hint}</span></span>
+            {!s.done && <Link className="a-btn sec sm" to={s.href}>Open</Link>}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function TrafficRow({ traffic, q }) {
+  const t = traffic.totals;
+  const labels = traffic.series.map((b) => bucketLabel(b.key, traffic.granularity));
+  const tiles = [
+    ['Visitors', t.visitors, traffic.change.visitors, 'Unique visitors (anonymous, first-party).'],
+    ['Product views', t.views, traffic.change.views, 'Times a product page was opened.'],
+    ['Added to cart', t.carts, traffic.change.carts, 'Add-to-cart actions.'],
+    ['Checkouts started', t.checkouts, traffic.change.checkouts, 'Visits to checkout with items in the cart.'],
+  ];
+  const hasData = t.visitors > 0;
+  return (
+    <div className="g-12">
+      <div className="a-card c-8">
+        <div className="a-card-head">
+          <div><h3>Store traffic <InfoTip text={traffic.note} /></h3><div className="sub">Who is visiting your shop — before they buy</div></div>
+          <Link className="a-btn ghost sm" to={`/admin/analytics?section=traffic&${q}`}>Traffic details →</Link>
+        </div>
+        <div className="traffic-stats">
+          {tiles.map(([label, value, change, tip]) => (
+            <div key={label}>
+              <span className="k">{label} <InfoTip text={tip} /></span>
+              <span className="v">{count(value)}</span>
+              {traffic.previous ? <Delta value={change} /> : null}
+            </div>
+          ))}
+        </div>
+        {hasData ? (
+          <TrendChart
+            height={190}
+            labels={labels}
+            series={[
+              { label: 'Visitors', values: traffic.series.map((b) => b.visitors), area: true, color: SLOTS[2], tipLabel: (i) => `Visitors · ${labels[i]}` },
+              { label: 'Product views', values: traffic.series.map((b) => b.views), color: SLOTS[1], tipLabel: (i) => `Product views · ${labels[i]}` },
+            ]}
+            format={(v) => count(v)}
+          />
+        ) : <EmptyChart title="No visits recorded in this period">Visits are counted as soon as shoppers open your store.</EmptyChart>}
+      </div>
+      <div className="a-card c-4">
+        <div className="a-card-head"><div><h3>Most viewed products</h3><div className="sub">Unique viewers · share who added to cart</div></div></div>
+        <BarList
+          items={traffic.topViewed.map((p) => ({ key: p.productId, label: p.name, value: p.viewers, display: count(p.viewers), sub: `· ${p.cartRate.toFixed(0)}% to cart`, tip: `${p.name}: ${count(p.viewers)} unique viewers, ${p.cartRate.toFixed(0)}% added it to the cart`, href: `/admin/products/${p.productId}` }))}
+          emptyText="No product views yet"
+          color="var(--s3)"
+        />
+      </div>
+    </div>
   );
 }
 

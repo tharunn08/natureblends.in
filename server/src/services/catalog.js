@@ -11,6 +11,12 @@ const CARD_IMAGE = `(SELECT pi.storage_key FROM product_images pi
    ORDER BY (pi.variant_id IS NULL AND pi.is_primary = 1) DESC, (dv.is_default = 1 AND pi.is_primary = 1) DESC, pi.is_primary DESC, pi.sort_order, pi.id
    LIMIT 1)`;
 const CARD_IMAGE_ALT = CARD_IMAGE.replace('pi.storage_key', 'pi.alt_text');
+/** Second card image (shown on hover): next image of the same product/default variant that differs from the card image. */
+const HOVER_IMAGE = `(SELECT hi.storage_key FROM product_images hi
+   LEFT JOIN product_variants hv ON hv.id = hi.variant_id
+   WHERE hi.product_id = p.id AND (hi.variant_id IS NULL OR hv.is_default = 1) AND hi.storage_key <> COALESCE(${CARD_IMAGE}, '')
+   ORDER BY hi.sort_order, hi.id
+   LIMIT 1)`;
 
 const VISIBLE = "p.status = 'active' AND p.is_visible = 1 AND c.is_active = 1";
 
@@ -34,6 +40,7 @@ function cardFromRow(r) {
     shortDescription: r.short_description,
     category: { slug: r.category_slug, name: r.category_name },
     image: r.image_key ? { key: r.image_key, alt: r.image_alt || r.name } : null,
+    hoverImage: r.hover_key ? { key: r.hover_key } : null,
     priceFrom: Number(r.price_from),
     regularFrom: Number(r.regular_from),
     priceVaries: Number(r.price_min) !== Number(r.price_max),
@@ -53,7 +60,7 @@ const CARD_SELECT = `
          MIN(${EFFECTIVE_PRICE}) AS price_min, MAX(${EFFECTIVE_PRICE}) AS price_max,
          SUM(v.stock > 0) AS in_stock_variants, COUNT(v.id) AS variant_count,
          COALESCE(MAX(CASE WHEN v.is_default = 1 THEN v.id END), MIN(v.id)) AS default_variant_id,
-         ${CARD_IMAGE} AS image_key, ${CARD_IMAGE_ALT} AS image_alt,
+         ${CARD_IMAGE} AS image_key, ${CARD_IMAGE_ALT} AS image_alt, ${HOVER_IMAGE} AS hover_key,
          COALESCE(MAX(s.units), 0) AS units_90d
     FROM products p
     JOIN categories c ON c.id = p.category_id

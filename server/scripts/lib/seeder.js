@@ -32,6 +32,7 @@ export async function seed({ log = console } = {}) {
   // rename or remove is never re-created by a later boot or redeploy.
   const alreadySeeded = await one('SELECT 1 AS ok FROM settings WHERE `key` = ?', [CATALOG_MARKER]);
   if (!alreadySeeded) await seedCatalog(stats);
+  await addGalleryImagesOnce(stats);
 
   await ensureRenditions(stats, log);
   log.info('seed_complete', { ...stats, catalog: alreadySeeded ? 'kept (already seeded)' : 'inserted' });
@@ -89,6 +90,43 @@ async function seedCatalog(stats) {
   }
 
   await query('INSERT IGNORE INTO settings (`key`, value) VALUES (?, ?)', [CATALOG_MARKER, json(new Date().toISOString())]);
+}
+
+const GALLERY_MARKER = 'system.catalog_gallery_packshots_at';
+
+/**
+ * Release 2 added a second "packshot" image per product/scent (`gallery: true` in the seed data). Databases seeded
+ * before that get those images appended exactly once — after any existing images, never as the primary, and only
+ * for products/variants that still exist. Nothing else is touched, and a packshot the admin deletes stays deleted.
+ */
+async function addGalleryImagesOnce(stats) {
+  if (await one('SELECT 1 AS ok FROM settings WHERE `key` = ?', [GALLERY_MARKER])) return;
+  stats.galleryImages = 0;
+  for (const p of products) {
+    const product = await one('SELECT id FROM products WHERE slug = ?', [p.slug]);
+    if (!product) continue;
+    const targets = [
+      ...(p.images || []).filter((i) => i.gallery).map((img) => ({ img, variantId: null })),
+      ...p.variants.flatMap((v) => (v.images || []).filter((i) => i.gallery).map((img) => ({ img, sku: v.sku }))),
+    ];
+    for (const t of targets) {
+      let variantId = t.variantId;
+      if (t.sku) {
+        const v = await one('SELECT id FROM product_variants WHERE sku = ? AND product_id = ?', [t.sku, product.id]);
+        if (!v) continue;
+        variantId = v.id;
+      }
+      const exists = await one(
+        'SELECT id FROM product_images WHERE product_id = ? AND storage_key = ? AND variant_id <=> ?',
+        [product.id, t.img.key, variantId],
+      );
+      if (exists) continue;
+      const { next } = await one('SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM product_images WHERE product_id = ? AND variant_id <=> ?', [product.id, variantId]);
+      await addImage(null, product.id, variantId, { ...t.img, primary: false }, next, stats);
+      stats.galleryImages++;
+    }
+  }
+  await query('INSERT IGNORE INTO settings (`key`, value) VALUES (?, ?)', [GALLERY_MARKER, json(new Date().toISOString())]);
 }
 
 /** Renditions for every seed image key (also repairs a wiped/new UPLOAD_DIR without touching the DB). */

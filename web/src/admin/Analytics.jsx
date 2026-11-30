@@ -2,13 +2,13 @@ import { useMemo, useState } from 'react';
 import { Link } from '../lib/router.jsx';
 import { useFetch } from '../store/StoreContext.jsx';
 import { money, moneyShort, count, pct, date, statusLabel } from '../lib/format.js';
-import { BarList, ShareBar, StackedColumns, Heatmap, Funnel, EmptyChart, SLOTS } from './charts.jsx';
-import { PageHead, KpiTile, Skel, useRangeParams, RangeControls, rangeQuery, bucketLabel, InfoTip, Delta, Status, downloadCsv, useAdmin } from './ui.jsx';
+import { BarList, ShareBar, StackedColumns, Heatmap, Funnel, EmptyChart, TrendChart, SLOTS } from './charts.jsx';
+import { PageHead, KpiTile, Skel, useRangeParams, RangeControls, rangeQuery, bucketLabel, InfoTip, Delta, Status, downloadCsv, useAdmin, TestOrdersToggle } from './ui.jsx';
 import { SalesTrend, Insights } from './Dashboard.jsx';
 
 const SECTIONS = [
   ['revenue', 'Revenue'], ['orders', 'Orders'], ['products', 'Products'], ['categories', 'Categories'], ['customers', 'Customers'],
-  ['inventory', 'Inventory'], ['geography', 'Geography'], ['discounts', 'Discounts'], ['funnel', 'Sales funnel'], ['insights', 'Insights'],
+  ['inventory', 'Inventory'], ['geography', 'Geography'], ['discounts', 'Discounts'], ['traffic', 'Traffic'], ['funnel', 'Sales funnel'], ['insights', 'Insights'],
 ];
 const EXPORTABLE = { revenue: 'trend', products: 'products', categories: 'categories', customers: 'customers', inventory: 'inventory', geography: 'geography', discounts: 'discounts' };
 const STATUS_KEYS = ['pending', 'confirmed', 'processing', 'packed', 'shipped', 'delivered', 'cancelled', 'returned'];
@@ -26,6 +26,7 @@ export default function Analytics() {
       </PageHead>
       <div className="ws-controls">
         <RangeControls params={params} set={set} showGranularity={['revenue', 'orders', 'categories'].includes(section)} />
+        {!['inventory', 'traffic'].includes(section) && <><span className="sep" /><TestOrdersToggle params={params} set={set} always /></>}
         {['revenue', 'products'].includes(section) && (
           <>
             <span className="sep" />
@@ -47,8 +48,65 @@ export default function Analytics() {
       {section === 'inventory' && <InventorySection q={q} />}
       {section === 'geography' && <Geography q={q} />}
       {section === 'discounts' && <Discounts q={q} />}
+      {section === 'traffic' && <TrafficSection q={q} />}
       {section === 'funnel' && <FunnelSection q={q} />}
       {section === 'insights' && <InsightsSection q={q} />}
+    </>
+  );
+}
+
+function TrafficSection({ q }) {
+  const { data, error } = useSection('traffic', q);
+  if (error) return <Err e={error} />;
+  if (!data) return <Loading />;
+  const t = data.totals;
+  const labels = data.series.map((b) => bucketLabel(b.key, data.granularity));
+  const tiles = [
+    ['Visitors', t.visitors, data.change.visitors], ['Product views', t.views, data.change.views],
+    ['Added to cart', t.carts, data.change.carts], ['Checkouts started', t.checkouts, data.change.checkouts],
+  ];
+  return (
+    <>
+      <div className="a-card">
+        <div className="a-card-head"><div><h3>Visitors and product views <InfoTip text={data.note} /></h3><div className="sub">{data.range.from} → {data.range.to} · by {data.granularity}</div></div></div>
+        <div className="traffic-stats">
+          {tiles.map(([label, value, change]) => (
+            <div key={label}><span className="k">{label}</span><span className="v">{count(value)}</span>{data.previous ? <Delta value={change} /> : null}</div>
+          ))}
+        </div>
+        {t.visitors > 0 ? (
+          <TrendChart
+            height={300}
+            labels={labels}
+            series={[
+              { label: 'Visitors', values: data.series.map((b) => b.visitors), area: true, color: SLOTS[2], tipLabel: (i) => `Visitors · ${labels[i]}` },
+              { label: 'Product views', values: data.series.map((b) => b.views), color: SLOTS[1], tipLabel: (i) => `Product views · ${labels[i]}` },
+            ]}
+            format={(v) => count(v)}
+          />
+        ) : <EmptyChart title="No visits recorded in this period" />}
+      </div>
+      <div className="a-card flush">
+        <div className="a-card-head" style={{ padding: '18px 20px 0' }}><div><h3>Product interest</h3><div className="sub">Which products people look at, and how many add them to the cart</div></div></div>
+        {data.topViewed.length ? (
+          <div className="a-table-wrap">
+            <table className="a-table">
+              <thead><tr><th>Product</th><th className="num">Unique viewers</th><th className="num">Page views</th><th className="num">Added to cart</th><th className="num">View → cart</th></tr></thead>
+              <tbody>
+                {data.topViewed.map((p) => (
+                  <tr key={p.productId}>
+                    <td className="strong"><Link to={`/admin/products/${p.productId}`}>{p.name}</Link></td>
+                    <td className="num">{count(p.viewers)}</td>
+                    <td className="num">{count(p.views)}</td>
+                    <td className="num">{count(p.carters)}</td>
+                    <td className="num">{p.cartRate.toFixed(1)}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <div style={{ padding: 20 }}><EmptyChart title="No product views yet" /></div>}
+      </div>
     </>
   );
 }

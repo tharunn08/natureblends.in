@@ -100,7 +100,11 @@ test('catalogue is served from MySQL with all seeded products and variant images
   assert.equal(list.data.total, 15);
   const diffuser = await c.get('/api/products/hanging-car-diffuser');
   assert.equal(diffuser.data.product.variants.length, 7);
-  for (const v of diffuser.data.product.variants) assert.equal(v.imageIds.length, 1, `variant ${v.name} has its own image`);
+  for (const v of diffuser.data.product.variants) assert.equal(v.imageIds.length, 2, `variant ${v.name} has its photo + packshot`);
+  for (const item of list.data.items) {
+    const d = await c.get(`/api/products/${item.slug}`);
+    assert.ok(d.data.product.images.length >= 2, `${item.slug} has a gallery (≥2 images)`);
+  }
   const spray = await c.get('/api/products/car-perfume-spray-fragrance-card');
   assert.equal(spray.data.product.variants.length, 7, 'spray-only / card-only variants stay hidden until activated');
   const files = await fs.readdir(path.join(process.env.UPLOAD_DIR, 'products'));
@@ -234,6 +238,33 @@ test('re-seeding never overwrites admin edits (price, stock)', async () => {
   assert.equal(stats.variants, 0);
   const afterRow = await one('SELECT price_paise, stock FROM product_variants WHERE id = ?', [jarVariant.id]);
   assert.deepEqual(afterRow, before);
+});
+
+test('gallery packshots are added once to a database seeded before they existed', async () => {
+  const total = async () => (await one("SELECT COUNT(*) AS n FROM product_images WHERE storage_key LIKE '%-packshot'")).n;
+  const full = await total();
+  assert.ok(full >= 33);
+  // Simulate a release-1 database: no packshots, no marker; the admin has also deleted one lifestyle photo.
+  await query("DELETE FROM product_images WHERE storage_key LIKE '%-packshot'");
+  await query("DELETE FROM settings WHERE `key` = 'system.catalog_gallery_packshots_at'");
+  const removed = await one("SELECT id, product_id FROM product_images WHERE storage_key = 'products/nanda-sacred-dhoop'");
+  await query('DELETE FROM product_images WHERE id = ?', [removed.id]);
+  const stats = await seed({ log: quiet });
+  assert.equal(stats.galleryImages, full);
+  assert.equal(await total(), full);
+  assert.equal(await one("SELECT id FROM product_images WHERE storage_key = 'products/nanda-sacred-dhoop'"), null, 'deleted photos stay deleted');
+  const shot = await one("SELECT is_primary, sort_order FROM product_images WHERE storage_key = 'products/nandini-sacred-dhoop-packshot'");
+  assert.equal(shot.is_primary, 0, 'a packshot never replaces the primary image');
+  // Second run: marker set → nothing added, even if the admin later deletes a packshot.
+  await query("DELETE FROM product_images WHERE storage_key = 'products/anagha-sacred-dhoop-packshot'");
+  const again = await seed({ log: quiet });
+  assert.equal(again.galleryImages, undefined);
+  assert.equal(await total(), full - 1);
+  // restore for the tests that follow
+  await query(
+    "INSERT INTO product_images (product_id, variant_id, storage_key, original_filename, alt_text, sort_order, is_primary) VALUES (?, NULL, 'products/nanda-sacred-dhoop', 'restored', 'Nanda', 0, 1)",
+    [removed.product_id],
+  );
 });
 
 test('order lifecycle: confirm, cancel restocks; invalid transitions rejected', async () => {
