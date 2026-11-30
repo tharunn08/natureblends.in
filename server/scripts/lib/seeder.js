@@ -5,7 +5,7 @@ import { query, one, transaction, json } from '../../src/db.js';
 import { config } from '../../src/config.js';
 import { categories, products, shippingMethods } from '../../db/seed-data/catalog.js';
 import { DEFAULTS } from '../../src/services/settings.js';
-import { processImage, renditionsExist } from '../../src/lib/images.js';
+import { processImage, renditionsExist, renditionPaths } from '../../src/lib/images.js';
 
 const SEED_ASSETS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../seed-assets');
 
@@ -17,9 +17,28 @@ const SEED_ASSETS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
  *   - Generates image renditions into UPLOAD_DIR only when they are not already there.
  *   - Never creates admin accounts and never creates orders or customers.
  */
+const CATALOG_MARKER = 'system.catalog_seeded_at';
+
 export async function seed({ log = console } = {}) {
   const stats = { categories: 0, products: 0, variants: 0, images: 0, renditions: 0, settings: 0, shipping: 0 };
 
+  // New settings keys from later releases are always added (insert-if-missing, never overwritten).
+  for (const [key, value] of Object.entries(DEFAULTS)) {
+    const r = await query('INSERT IGNORE INTO settings (`key`, value) VALUES (?, ?)', [key, json(value)]);
+    stats.settings += r.affectedRows;
+  }
+
+  // The starter catalogue is inserted once per database. After that the admin owns it: anything they archive,
+  // rename or remove is never re-created by a later boot or redeploy.
+  const alreadySeeded = await one('SELECT 1 AS ok FROM settings WHERE `key` = ?', [CATALOG_MARKER]);
+  if (!alreadySeeded) await seedCatalog(stats);
+
+  await ensureRenditions(stats, log);
+  log.info('seed_complete', { ...stats, catalog: alreadySeeded ? 'kept (already seeded)' : 'inserted' });
+  return stats;
+}
+
+async function seedCatalog(stats) {
   for (const c of categories) {
     const r = await query('INSERT IGNORE INTO categories (name, slug, description, sort_order) VALUES (?, ?, ?, ?)', [c.name, c.slug, c.description, c.sort_order]);
     stats.categories += r.affectedRows;
@@ -31,11 +50,6 @@ export async function seed({ log = console } = {}) {
       [s.code, s.name, s.description, s.rate, s.free_above, s.eta_text, s.sort_order],
     );
     stats.shipping += r.affectedRows;
-  }
-
-  for (const [key, value] of Object.entries(DEFAULTS)) {
-    const r = await query('INSERT IGNORE INTO settings (`key`, value) VALUES (?, ?)', [key, json(value)]);
-    stats.settings += r.affectedRows;
   }
 
   for (const [pi, p] of products.entries()) {
@@ -74,18 +88,34 @@ export async function seed({ log = console } = {}) {
     });
   }
 
-  // Renditions for every seed image key (also repairs a wiped/new UPLOAD_DIR without touching the DB).
+  await query('INSERT IGNORE INTO settings (`key`, value) VALUES (?, ?)', [CATALOG_MARKER, json(new Date().toISOString())]);
+}
+
+/** Renditions for every seed image key (also repairs a wiped/new UPLOAD_DIR without touching the DB). */
+async function ensureRenditions(stats, log) {
   const keys = new Set(products.flatMap((p) => [...(p.images || []), ...p.variants.flatMap((v) => v.images || [])].map((i) => i.key)));
   await fs.mkdir(config.uploadDir, { recursive: true });
+  let imageEngine = true;
   for (const key of keys) {
     if (await renditionsExist(config.uploadDir, key)) continue;
     const master = path.join(SEED_ASSETS, `${key}.webp`);
-    await processImage(await fs.readFile(master), config.uploadDir, key);
-    stats.renditions++;
+    if (imageEngine) {
+      try {
+        await processImage(await fs.readFile(master), config.uploadDir, key);
+        stats.renditions++;
+        continue;
+      } catch (err) {
+        // The native image library may be unavailable on some hosts (e.g. an old glibc). The seed masters are
+        // already web-ready WebP, so fall back to serving the master for every size rather than failing to boot.
+        if (!isImageEngineUnavailable(err)) throw err;
+        imageEngine = false;
+        log.warn?.('seed_image_engine_unavailable', { err: err.message });
+      }
+    }
+    await fs.mkdir(path.dirname(path.join(config.uploadDir, key)), { recursive: true });
+    for (const target of renditionPaths(config.uploadDir, key)) await fs.copyFile(master, target);
+    stats.renditionsCopied = (stats.renditionsCopied || 0) + 1;
   }
-
-  log.info('seed_complete', stats);
-  return stats;
 }
 
 async function addImage(conn, productId, variantId, img, sortOrder, stats) {
@@ -95,4 +125,9 @@ async function addImage(conn, productId, variantId, img, sortOrder, stats) {
     conn,
   );
   stats.images++;
+}
+
+function isImageEngineUnavailable(err) {
+  const text = `${err?.code || ''} ${err?.message || ''}`;
+  return /ERR_MODULE_NOT_FOUND|ERR_DLOPEN_FAILED|Could not load the "sharp" module|GLIBC|sharp/i.test(text) && !/Unsupported or corrupt image/.test(text);
 }

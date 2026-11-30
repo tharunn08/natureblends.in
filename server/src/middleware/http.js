@@ -56,6 +56,10 @@ export function errorHandler(err, req, res, _next) {
   if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Request is too large.' });
   if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Malformed JSON body.' });
   if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ error: 'Image is too large (max 8 MB).' });
+  if (/Could not load the "sharp" module|ERR_DLOPEN_FAILED/.test(`${err?.code || ''} ${err?.message || ''}`)) {
+    log.error('image_engine_unavailable', { reqId: req.id, err });
+    return res.status(503).json({ error: 'Image processing is not available on this server right now. Please contact support.' });
+  }
   if (err?.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'That value is already in use.', detail: config.isProd ? undefined : err.sqlMessage });
   const status = err.status && err.status >= 400 && err.status < 600 ? err.status : 500;
   if (status >= 500) log.error('unhandled_error', { reqId: req.id, path: req.path, err });
