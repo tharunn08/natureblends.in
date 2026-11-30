@@ -52,6 +52,8 @@ export const config = {
   backupRetentionDays: int(env.BACKUP_RETENTION_DAYS, 14),
   webDist: path.resolve(env.WEB_DIST || path.join(REPO_ROOT, 'web/dist')),
   logLevel: env.LOG_LEVEL || (isProd ? 'info' : 'debug'),
+  // Staging / preview hosts: keep search engines out entirely (robots.txt + X-Robots-Tag on every response).
+  siteNoindex: bool(env.SITE_NOINDEX, false),
   migrateOnStart: bool(env.MIGRATE_ON_START, false),
   seedOnStart: bool(env.SEED_ON_START, false),
   payments: {

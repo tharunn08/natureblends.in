@@ -1,8 +1,8 @@
 # Controlled delivery for Hostinger's Git-based Node.js hosting.
 #
 # Hostinger auto-deploys whichever branch its app is connected to. We connect:
-#   staging.natureblends.in  →  branch `staging`
-#   natureblends.in          →  branch `production`
+#   staging site (repo variable STAGING_URL)        →  branch `staging`
+#   natureblends.in (repo variable PRODUCTION_URL)  →  branch `production`
 # Nothing is pushed to those branches by hand. This workflow promotes an exact, CI-green commit,
 # and the `production` GitHub Environment requires a reviewer's approval before it runs.
 # Rollback = run this workflow again with `ref` set to the previous release tag.
@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: ${{ inputs.target }}
-      url: ${{ inputs.target == 'production' && 'https://natureblends.in' || 'https://staging.natureblends.in' }}
+      url: ${{ inputs.target == 'production' && (vars.PRODUCTION_URL || 'https://natureblends.in') || (vars.STAGING_URL || 'https://staging.natureblends.in') }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -71,6 +71,6 @@ jobs:
           echo "Previous release: \`${{ steps.prev.outputs.sha }}\` — to roll back, re-run this workflow with ref=${{ steps.prev.outputs.sha }}" >> "$GITHUB_STEP_SUMMARY"
       - name: Wait for Hostinger to build and verify the live site
         env:
-          SITE: ${{ inputs.target == 'production' && 'https://natureblends.in' || 'https://staging.natureblends.in' }}
+          SITE: ${{ inputs.target == 'production' && (vars.PRODUCTION_URL || 'https://natureblends.in') || (vars.STAGING_URL || 'https://staging.natureblends.in') }}
           EXPECT_SHA: ${{ needs.gate.outputs.sha }}
         run: bash deploy/scripts/verify-deployment.sh "$SITE"

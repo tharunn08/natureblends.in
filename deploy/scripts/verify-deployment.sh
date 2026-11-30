@@ -32,6 +32,9 @@ n=$(curl -fs "$SITE/api/products?pageSize=48" | grep -o '"slug"' | wc -l); [ "$n
 curl -fs "$SITE/product/hanging-car-diffuser" | grep -q 'application/ld+json' && pass "product page has structured data" || bad "product page SEO head"
 img=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$SITE/uploads/products/nandini-sacred-dhoop-sq600.webp"); [[ "$img" == "200 image/webp"* ]] && pass "product images served from persistent storage" || bad "product image ($img)"
 curl -fs "$SITE/sitemap.xml" | grep -q '<urlset' && pass "sitemap.xml" || bad "sitemap.xml"
-curl -fs "$SITE/robots.txt" | grep -q 'Disallow: /admin' && pass "robots.txt" || bad "robots.txt"
+robots=$(curl -fs "$SITE/robots.txt")
+if echo "$robots" | grep -qx 'Disallow: /'; then pass "robots.txt (staging: whole site noindex)"
+elif echo "$robots" | grep -q 'Disallow: /admin'; then pass "robots.txt"
+else bad "robots.txt"; fi
 code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/api/admin/products"); [ "$code" = 401 ] && pass "admin API rejects anonymous access" || bad "admin API returned $code to an anonymous request"
 exit $fail

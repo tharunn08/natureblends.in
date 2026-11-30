@@ -30,6 +30,12 @@ export function createApp() {
   app.set('trust proxy', config.trustProxy);
 
   app.use(requestContext);
+  if (config.siteNoindex) {
+    app.use((_req, res, next) => {
+      res.set('X-Robots-Tag', 'noindex, nofollow');
+      next();
+    });
+  }
   app.use(
     helmet({
       contentSecurityPolicy: {
@@ -83,6 +89,7 @@ export function createApp() {
   app.use(express.static(config.webDist, { index: false, maxAge: '1h' }));
 
   app.get('/robots.txt', (_req, res) => {
+    if (config.siteNoindex) return res.type('text/plain').send('User-agent: *\nDisallow: /\n');
     res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /cart\nDisallow: /checkout\nDisallow: /account\n\nSitemap: ${config.publicUrl}/sitemap.xml\n`);
   });
 
