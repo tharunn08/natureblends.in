@@ -22,7 +22,8 @@ async function main() {
   if (config.seedOnStart) await seed({ log });
 
   const app = createApp();
-  const server = app.listen(config.port, () => log.info('server_started', { port: config.port, env: config.env, payments: config.payments.mode }));
+  const server = await listenWithRetry(app, config.port);
+  log.info('server_started', { port: config.port, env: config.env, payments: config.payments.mode });
 
   const sweeper = setInterval(() => {
     expireStaleOnlineOrders(60).catch((err) => log.error('sweeper_failed', { err }));
@@ -32,15 +33,41 @@ async function main() {
   const shutdown = (signal) => {
     log.info('shutdown', { signal });
     clearInterval(sweeper);
+    // Release the port quickly so the platform can start the next version: stop accepting, drop idle
+    // keep-alive sockets now, give in-flight requests a few seconds, then close everything.
     server.close(async () => {
       await closePool();
       process.exit(0);
     });
-    setTimeout(() => process.exit(1), 10_000).unref();
+    server.closeIdleConnections();
+    setTimeout(() => server.closeAllConnections(), 4_000).unref();
+    setTimeout(() => process.exit(1), 8_000).unref();
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('unhandledRejection', (err) => log.error('unhandled_rejection', { err }));
+}
+
+/**
+ * During a redeploy the platform may start the new process while the previous one is still releasing the port.
+ * Retry EADDRINUSE for up to ~30 s instead of crashing (which would leave the site down until a manual restart).
+ */
+function listenWithRetry(app, port, attempts = 30) {
+  return new Promise((resolve, reject) => {
+    const attempt = (left) => {
+      const server = app.listen(port);
+      server.once('listening', () => resolve(server));
+      server.once('error', (err) => {
+        if (err.code === 'EADDRINUSE' && left > 1) {
+          log.warn('port_in_use_retrying', { port, attemptsLeft: left - 1 });
+          setTimeout(() => attempt(left - 1), 1_000);
+        } else {
+          reject(err);
+        }
+      });
+    };
+    attempt(attempts);
+  });
 }
 
 main().catch((err) => {

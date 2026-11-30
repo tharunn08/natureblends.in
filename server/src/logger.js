@@ -15,7 +15,8 @@ function redact(value, depth = 0) {
 
 function write(level, msg, meta) {
   if (LEVELS[level] < threshold || config.isTest) return;
-  const line = { t: new Date().toISOString(), level, msg, ...(meta ? redact(meta) : {}) };
+  // Keys match Hostinger's runtime-log reader (timestamp / level / message) so hPanel and its API can show them.
+  const line = { timestamp: new Date().toISOString(), level: level.toUpperCase(), message: msg, ...(meta ? redact(meta) : {}) };
   (level === 'error' || level === 'warn' ? process.stderr : process.stdout).write(JSON.stringify(line) + '\n');
 }
 

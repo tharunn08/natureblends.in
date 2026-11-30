@@ -15,7 +15,7 @@ Better Stack — free tiers suffice) at `/api/health/ready` every minute with al
 Structured JSON, one line per event, to stdout/stderr (visible in hPanel → Node.js app → **Logs**):
 
 ```json
-{"t":"2026-11-30T10:00:00.000Z","level":"info","msg":"http","reqId":"…","method":"POST","path":"/api/checkout","status":201,"ms":84}
+{"timestamp":"2026-11-30T10:00:00.000Z","level":"INFO","message":"http","reqId":"…","method":"POST","path":"/api/checkout","status":201,"ms":84}
 ```
 
 - Every API request is logged with a request id (also returned as `X-Request-Id` and in error bodies for support).
