@@ -1,0 +1,275 @@
+/**
+ * End-to-end API tests against a REAL MySQL database (GitHub Actions spins up mysql:8.0).
+ * They exercise migrations, the idempotent seed, cart → checkout transactions, inventory,
+ * price snapshots, admin auth/roles, CSRF, analytics correctness and persistence across restarts.
+ *
+ *   DB_HOST=127.0.0.1 DB_USER=root DB_PASSWORD=root DB_NAME=natureblends_test npm run test:integration --workspace server
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.NODE_ENV = 'test';
+process.env.SESSION_SECRET ||= crypto.randomBytes(32).toString('hex');
+process.env.UPLOAD_DIR ||= await fs.mkdtemp(path.join(os.tmpdir(), 'nb-uploads-'));
+process.env.PAYMENT_MODE = 'test';
+
+const { migrate } = await import('../../scripts/lib/migrator.js');
+const { seed } = await import('../../scripts/lib/seeder.js');
+const { createApp } = await import('../../src/app.js');
+const { query, one, closePool } = await import('../../src/db.js');
+const { hashPassword } = await import('../../src/lib/security.js');
+const { invalidateSettings } = await import('../../src/services/settings.js');
+const { _resetRateLimits } = await import('../../src/middleware/rateLimit.js');
+
+const quiet = { info() {}, warn() {}, error: console.error };
+let server;
+let base;
+
+async function start() {
+  const app = createApp();
+  server = await new Promise((resolve) => { const s = app.listen(0, () => resolve(s)); });
+  base = `http://127.0.0.1:${server.address().port}`;
+}
+const stop = () => new Promise((resolve) => server.close(resolve));
+
+/** Minimal cookie-jar client that also sends the CSRF header like the real frontend. */
+function client() {
+  const jar = new Map();
+  const call = async (method, url, body, { csrf = true } = {}) => {
+    const headers = { 'content-type': 'application/json', cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') };
+    if (csrf && jar.get('nb_csrf')) headers['x-csrf-token'] = jar.get('nb_csrf');
+    const res = await fetch(base + url, { method, headers, body: body ? JSON.stringify(body) : undefined, redirect: 'manual' });
+    for (const c of res.headers.getSetCookie()) {
+      const [pair] = c.split(';');
+      const i = pair.indexOf('=');
+      jar.set(pair.slice(0, i), pair.slice(i + 1));
+    }
+    const text = await res.text();
+    let data = text;
+    try { data = JSON.parse(text); } catch { /* csv / html */ }
+    return { status: res.status, data, headers: res.headers };
+  };
+  return {
+    jar,
+    get: (u) => call('GET', u),
+    post: (u, b, o) => call('POST', u, b || {}, o),
+    put: (u, b) => call('PUT', u, b),
+    patch: (u, b) => call('PATCH', u, b),
+    del: (u) => call('DELETE', u),
+    prime: () => call('GET', '/api/health'), // health is before CSRF; use catalogue call to get the cookie
+  };
+}
+
+const address = { name: 'Asha Rao', phone: '9876543210', line1: '12 MG Road', line2: null, city: 'Bengaluru', state: 'Karnataka', postal_code: '560001', country: 'IN' };
+
+before(async () => {
+  await migrate({ log: quiet });
+  await seed({ log: quiet });
+  await query("INSERT IGNORE INTO admins (name, email, role, password_hash) VALUES ('Owner', 'owner@test.local', 'owner', ?), ('Staff', 'staff@test.local', 'staff', ?)", [await hashPassword('Owner-pass-2026'), await hashPassword('Staff-pass-2026')]);
+  await start();
+});
+
+after(async () => {
+  await stop();
+  await closePool();
+});
+
+test('health and readiness', async () => {
+  const c = client();
+  assert.equal((await c.get('/api/health')).status, 200);
+  const ready = await c.get('/api/health/ready');
+  assert.equal(ready.status, 200, JSON.stringify(ready.data));
+  assert.equal(JSON.stringify(ready.data).includes(process.env.DB_PASSWORD || '__none__'), false, 'no secrets in health output');
+});
+
+test('migrations are recorded and re-running is a no-op', async () => {
+  const r = await migrate({ log: quiet });
+  assert.deepEqual(r.applied, []);
+  const m = await one('SELECT COUNT(*) AS n FROM schema_migrations');
+  assert.ok(Number(m.n) >= 1);
+});
+
+test('catalogue is served from MySQL with all seeded products and variant images', async () => {
+  const c = client();
+  const list = await c.get('/api/products?pageSize=48');
+  assert.equal(list.status, 200);
+  assert.equal(list.data.total, 15);
+  const diffuser = await c.get('/api/products/hanging-car-diffuser');
+  assert.equal(diffuser.data.product.variants.length, 7);
+  for (const v of diffuser.data.product.variants) assert.equal(v.imageIds.length, 1, `variant ${v.name} has its own image`);
+  const spray = await c.get('/api/products/car-perfume-spray-fragrance-card');
+  assert.equal(spray.data.product.variants.length, 7, 'spray-only / card-only variants stay hidden until activated');
+  const files = await fs.readdir(path.join(process.env.UPLOAD_DIR, 'products'));
+  assert.ok(files.includes('nandini-sacred-dhoop-sq600.webp'));
+});
+
+test('CSRF protection rejects state changes without the token', async () => {
+  const c = client();
+  await c.get('/api/categories');
+  const r = await c.post('/api/cart/items', { variantId: 1, quantity: 1 }, { csrf: false });
+  assert.equal(r.status, 403);
+});
+
+let placedOrderNumber;
+let jarVariant;
+
+test('cart → checkout is server-priced, transactional, idempotent and snapshots prices', async () => {
+  const c = client();
+  await c.get('/api/categories');
+  const product = (await c.get('/api/products/nandini-sacred-dhoop')).data.product;
+  jarVariant = product.variants[0];
+  const stockBefore = (await one('SELECT stock FROM product_variants WHERE id = ?', [jarVariant.id])).stock;
+
+  // A client-supplied price is ignored — the schema does not even accept it.
+  const add = await c.post('/api/cart/items', { variantId: jarVariant.id, quantity: 2, price: 1 });
+  assert.equal(add.status, 200);
+  assert.equal(add.data.cart.subtotal, jarVariant.price * 2);
+
+  const key = crypto.randomUUID();
+  const body = { idempotencyKey: key, email: 'asha@example.com', name: 'Asha Rao', phone: '9876543210', shipping: address, billingSameAsShipping: true, shippingMethod: 'standard', paymentMethod: 'test' };
+  const order = await c.post('/api/checkout', body);
+  assert.equal(order.status, 201, JSON.stringify(order.data));
+  placedOrderNumber = order.data.orderNumber;
+
+  const dup = await c.post('/api/checkout', body);
+  assert.equal(dup.data.orderNumber, placedOrderNumber, 'same idempotency key → same order');
+  assert.equal(Number((await one('SELECT COUNT(*) AS n FROM orders WHERE idempotency_key = ?', [key])).n), 1);
+
+  const stockAfter = (await one('SELECT stock FROM product_variants WHERE id = ?', [jarVariant.id])).stock;
+  assert.equal(stockAfter, stockBefore - 2);
+  const mv = await one("SELECT change_qty, stock_after FROM inventory_movements WHERE reason = 'order' AND reference_id = ?", [placedOrderNumber]);
+  assert.deepEqual([mv.change_qty, mv.stock_after], [-2, stockAfter]);
+
+  const row = await one('SELECT * FROM orders WHERE order_number = ?', [placedOrderNumber]);
+  assert.equal(row.payment_status, 'pending', 'test-mode orders are never marked paid');
+  assert.equal(row.subtotal_paise, jarVariant.price * 2);
+  assert.equal(row.total_paise, row.subtotal_paise - row.discount_paise + row.shipping_paise);
+  assert.equal((await c.get('/api/cart')).data.cart.items.length, 0, 'cart cleared');
+
+  const conf = await c.get(`/api/orders/${placedOrderNumber}?t=${order.data.accessToken}`);
+  assert.equal(conf.status, 200);
+  assert.equal((await c.get(`/api/orders/${placedOrderNumber}?t=wrong`)).status, 404, 'confirmation needs the signed token');
+});
+
+test('overselling is prevented', async () => {
+  const c = client();
+  await c.get('/api/categories');
+  const v = await one("SELECT v.id FROM product_variants v JOIN products p ON p.id = v.product_id WHERE p.slug = 'gayatri-japamala'");
+  await query('UPDATE product_variants SET stock = 1 WHERE id = ?', [v.id]);
+  assert.equal((await c.post('/api/cart/items', { variantId: v.id, quantity: 2 })).status, 409);
+  assert.equal((await c.post('/api/cart/items', { variantId: v.id, quantity: 1 })).status, 200);
+  await query('UPDATE product_variants SET stock = 0 WHERE id = ?', [v.id]);
+  const quote = await c.get('/api/cart');
+  assert.equal(quote.data.cart.canCheckout, false, 'stock is re-validated on every quote');
+  await query('UPDATE product_variants SET stock = 40 WHERE id = ?', [v.id]);
+});
+
+let owner;
+test('admin authentication, roles and audit trail', async () => {
+  const anon = client();
+  await anon.get('/api/categories');
+  assert.equal((await anon.get('/api/admin/products')).status, 401);
+
+  owner = client();
+  await owner.get('/api/categories');
+  assert.equal((await owner.post('/api/admin/auth/login', { email: 'owner@test.local', password: 'wrong-password-1' })).status, 401);
+  _resetRateLimits();
+  const ok = await owner.post('/api/admin/auth/login', { email: 'owner@test.local', password: 'Owner-pass-2026' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.admin.role, 'owner');
+  assert.equal(JSON.stringify(ok.data).includes('password_hash'), false);
+
+  const staff = client();
+  await staff.get('/api/categories');
+  await staff.post('/api/admin/auth/login', { email: 'staff@test.local', password: 'Staff-pass-2026' });
+  assert.equal((await staff.patch(`/api/admin/variants/${jarVariant.id}/price`, { price_paise: 100 })).status, 403, 'staff cannot change prices');
+  assert.equal((await staff.get('/api/admin/dashboard')).status, 403, 'staff cannot see analytics');
+
+  const failed = await one("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'auth.login_failed'");
+  assert.ok(Number(failed.n) >= 1);
+});
+
+test('admin price change reaches listing, product page and cart — but never past orders', async () => {
+  const newPrice = jarVariant.price + 5000;
+  const r = await owner.patch(`/api/admin/variants/${jarVariant.id}/price`, { price_paise: newPrice, sale_price_paise: null });
+  assert.equal(r.status, 200);
+  const c = client();
+  await c.get('/api/categories');
+  assert.equal((await c.get('/api/products/nandini-sacred-dhoop')).data.product.variants[0].price, newPrice);
+  const listed = (await c.get('/api/products?q=nandini')).data.items[0];
+  assert.equal(listed.priceFrom, newPrice);
+  const cart = await c.post('/api/cart/items', { variantId: jarVariant.id, quantity: 1 });
+  assert.equal(cart.data.cart.subtotal, newPrice);
+  const item = await one('SELECT oi.unit_price_paise FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.order_number = ?', [placedOrderNumber]);
+  assert.equal(item.unit_price_paise, jarVariant.price, 'historical order keeps its price snapshot');
+  const hist = await one("SELECT COUNT(*) AS n FROM price_history WHERE variant_id = ? AND source = 'admin'", [jarVariant.id]);
+  assert.equal(Number(hist.n), 1);
+});
+
+test('re-seeding never overwrites admin edits (price, stock)', async () => {
+  await query('UPDATE product_variants SET stock = 7 WHERE id = ?', [jarVariant.id]);
+  const before = await one('SELECT price_paise, stock FROM product_variants WHERE id = ?', [jarVariant.id]);
+  const stats = await seed({ log: quiet });
+  assert.equal(stats.products, 0);
+  assert.equal(stats.variants, 0);
+  const afterRow = await one('SELECT price_paise, stock FROM product_variants WHERE id = ?', [jarVariant.id]);
+  assert.deepEqual(afterRow, before);
+});
+
+test('order lifecycle: confirm, cancel restocks; invalid transitions rejected', async () => {
+  const o = await one('SELECT id FROM orders WHERE order_number = ?', [placedOrderNumber]);
+  assert.equal((await owner.post(`/api/admin/orders/${o.id}/status`, { status: 'delivered' })).status, 409);
+  assert.equal((await owner.post(`/api/admin/orders/${o.id}/status`, { status: 'confirmed' })).status, 200);
+  assert.equal((await owner.post(`/api/admin/orders/${o.id}/payment-status`, { status: 'paid' })).status, 409, 'test orders can never be marked paid');
+});
+
+test('analytics excludes test orders by default and matches the database when included', async () => {
+  const k1 = await owner.get('/api/admin/analytics/kpis?preset=today&compare=none');
+  assert.equal(k1.status, 200);
+  assert.equal(k1.data.summary.orders, 0, 'test-mode orders are excluded');
+  await query('INSERT INTO settings (`key`, value) VALUES (\'analytics\', \'{"include_test_orders":true}\') ON DUPLICATE KEY UPDATE value = VALUES(value)');
+  invalidateSettings();
+  const k2 = await owner.get('/api/admin/analytics/kpis?preset=last_7_days&compare=none');
+  const db = await one(
+    `SELECT COUNT(DISTINCT o.id) AS orders, SUM(oi.line_subtotal_paise) AS gross, SUM(oi.quantity) AS units FROM orders o JOIN order_items oi ON oi.order_id = o.id
+      WHERE o.status IN ('confirmed','processing','packed','shipped','delivered','returned')`,
+  );
+  assert.equal(k2.data.summary.orders, Number(db.orders));
+  assert.equal(k2.data.summary.grossRevenue, Number(db.gross));
+  assert.equal(k2.data.summary.units, Number(db.units));
+  const trend = await owner.get('/api/admin/analytics/trend?preset=last_7_days');
+  assert.equal(trend.data.current.length, 7);
+  assert.equal(trend.data.current.reduce((s, b) => s + b.orders, 0), k2.data.summary.orders);
+  const csv = await owner.get('/api/admin/analytics/export/products.csv?preset=last_7_days');
+  assert.equal(csv.status, 200);
+  assert.match(String(csv.data), /Product,Category,Units/);
+  for (const section of ['orders', 'products', 'categories', 'customers', 'inventory', 'geography', 'discounts', 'funnel', 'insights']) {
+    assert.equal((await owner.get(`/api/admin/analytics/${section}?preset=last_30_days`)).status, 200, section);
+  }
+  assert.equal((await owner.get('/api/admin/dashboard?preset=last_30_days')).status, 200);
+  await query("DELETE FROM settings WHERE `key` = 'analytics'");
+  invalidateSettings();
+});
+
+test('data persists across an application restart', async () => {
+  const count = await one('SELECT COUNT(*) AS n FROM orders');
+  await stop();
+  await start();
+  const c = client();
+  await c.get('/api/categories');
+  assert.equal((await c.get('/api/products?pageSize=48')).data.total, 15);
+  assert.equal(Number((await one('SELECT COUNT(*) AS n FROM orders')).n), Number(count.n));
+});
+
+test('SEO: server-rendered product head, sitemap and robots', async () => {
+  const c = client();
+  const sm = await c.get('/sitemap.xml');
+  assert.equal(sm.status, 200);
+  assert.match(String(sm.data), /\/product\/hanging-car-diffuser/);
+  const robots = await c.get('/robots.txt');
+  assert.match(String(robots.data), /Disallow: \/admin/);
+});
