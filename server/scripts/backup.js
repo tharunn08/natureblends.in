@@ -23,8 +23,14 @@ import { config } from '../src/config.js';
 const pad = (n, w = 2) => String(n).padStart(w, '0');
 const ts = (d = new Date()) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}-${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}`;
 
-export function sqlValue(v, escape) {
+/**
+ * Serialise one column value as a SQL literal. JSON columns must always be written as JSON text: the driver
+ * parses them, so a JSON string such as "2026-11-30" comes back as a plain JS string and would otherwise be
+ * written unquoted-as-JSON and rejected on restore.
+ */
+export function sqlValue(v, escape, { json = false } = {}) {
   if (v === null || v === undefined) return 'NULL';
+  if (json) return escape(JSON.stringify(v));
   if (v instanceof Date) return `'${v.toISOString().replace('T', ' ').replace('Z', '')}'`;
   if (Buffer.isBuffer(v)) return `X'${v.toString('hex')}'`;
   if (typeof v === 'object') return escape(JSON.stringify(v));
@@ -40,11 +46,19 @@ async function* dump(conn, tables, counts) {
     yield `-- Table ${table}\nDROP TABLE IF EXISTS \`${table}\`;\n${create['Create Table']};\n`;
     let offset = 0;
     counts[table] = 0;
+    const [jsonCols] = await conn.query(
+      "SELECT column_name AS c FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND data_type = 'json'",
+      [table],
+    );
+    const isJson = new Set(jsonCols.map((r) => r.c));
     for (;;) {
       const [rows] = await conn.query('SELECT * FROM ?? LIMIT 1000 OFFSET ?', [table, offset]);
       if (!rows.length) break;
-      const cols = Object.keys(rows[0]).map((c) => `\`${c}\``).join(', ');
-      const values = rows.map((r) => `(${Object.values(r).map((v) => sqlValue(v, (x) => conn.escape(x))).join(', ')})`).join(',\n');
+      const names = Object.keys(rows[0]);
+      const cols = names.map((c) => `\`${c}\``).join(', ');
+      const values = rows
+        .map((r) => `(${names.map((c) => sqlValue(r[c], (x) => conn.escape(x), { json: isJson.has(c) })).join(', ')})`)
+        .join(',\n');
       yield `INSERT INTO \`${table}\` (${cols}) VALUES\n${values};\n`;
       counts[table] += rows.length;
       offset += rows.length;

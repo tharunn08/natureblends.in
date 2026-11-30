@@ -32,6 +32,10 @@ test('backup value serialisation handles dates, JSON, buffers and NULL', () => {
   assert.equal(sqlValue(new Date('2026-11-30T10:00:00.123Z'), esc), "'2026-11-30 10:00:00.123'");
   assert.equal(sqlValue({ scent: 'Zen' }, esc), `'{"scent":"Zen"}'`);
   assert.equal(sqlValue(Buffer.from([1, 255]), esc), "X'01ff'");
+  // JSON columns: scalars parsed by the driver must be re-encoded as JSON text
+  assert.equal(sqlValue('2026-11-30T10:00:00.000Z', esc, { json: true }), `'"2026-11-30T10:00:00.000Z"'`);
+  assert.equal(sqlValue(true, esc, { json: true }), "'true'");
+  assert.equal(sqlValue(null, esc, { json: true }), 'NULL');
 });
 
 test('bulk price rules', () => {
