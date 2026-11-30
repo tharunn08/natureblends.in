@@ -13,7 +13,9 @@ verified in CI or on the server**, and what was **not done** because access was 
 
 ## Website
 
-- **Production: https://natureblends.in — live** (first release `eec9651`; `www.natureblends.in` 301-redirects to the apex).
+- **Production: https://natureblends.in — live** (currently `bf9f4fd`; `www` and `http://` 301-redirect to `https://natureblends.in`).
+- Known platform issue: right after a deploy Hostinger sometimes leaves the app answering 503 until a restart (2 of 4
+  deploys). See `docs/TROUBLESHOOTING.md`.
 - **Staging: https://joyous-white-cod-36.hostingersite.com** — branch `staging`, own DB, noindex.
 - SSL: valid certificate, HSTS, HTTP→HTTPS redirect verified.
 - The previous Website Builder placeholder ("NexaPulse" template) was deleted with the owner's approval. Business email
@@ -94,8 +96,8 @@ production boot checks; audit log; masked analytics. Details: `docs/SECURITY.md`
 ## Remaining work
 
 **Needs your access or decisions**
-1. Create the owner account at `https://natureblends.in/admin` with the one-time setup token, then delete
-   `ADMIN_SETUP_TOKEN` in hPanel (see `docs/DEPLOYMENT.md` → *Creating the owner account*).
+1. ~~Create the owner account~~ — done 30 Nov 2026; the setup token has been removed from production.
+   Add staff from Admin → Security.
 2. GitHub → Settings → Environments → `production`: add yourself as a required reviewer so releases need approval.
 3. Razorpay: live keys + webhook secret (KYC). Until then checkout runs in clearly-labelled test mode.
 4. Final prices; GST rates & HSN codes; GSTIN for invoices; shipping rates; COD yes/no.

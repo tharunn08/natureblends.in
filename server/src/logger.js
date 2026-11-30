@@ -17,7 +17,8 @@ function write(level, msg, meta) {
   if (LEVELS[level] < threshold || config.isTest) return;
   // Keys match Hostinger's runtime-log reader (timestamp / level / message) so hPanel and its API can show them.
   const line = { timestamp: new Date().toISOString(), level: level.toUpperCase(), message: msg, ...(meta ? redact(meta) : {}) };
-  (level === 'error' || level === 'warn' ? process.stderr : process.stdout).write(JSON.stringify(line) + '\n');
+  // One stream: Hostinger tags every stderr line as ERROR, which would hide the real level.
+  process.stdout.write(JSON.stringify(line) + '\n');
 }
 
 export const log = {

@@ -17,3 +17,18 @@
 | Analytics show zero | No *counted* orders yet (test-mode, pending and cancelled orders are excluded) | Confirm/ship orders; on staging enable *Include test-mode orders* |
 | Dates look a day off | Wrong store timezone | Admin → Settings → Store → Timezone (`Asia/Kolkata`) |
 | Password reset email never arrives | Email provider not configured | Configure email (OPERATIONS → Email); until then customers must contact support for account help |
+
+## Site answers 503 right after a deploy (Hostinger)
+
+**Seen on 30 Nov 2026.** Two of four production deploys left `natureblends.in` answering `503 Service Unavailable`
+until the app was restarted. Both times the Hostinger build log ended **without** the line *"Stopping processes from
+the previous version"*. In the deploys that worked, that line was there. The new processes logged `server_started` but
+received no traffic. Staging never showed it.
+
+Fix: hPanel → Websites → natureblends.in → **Node.js → Restart** (or the API `hosting_nodejs_restart-application`).
+The site is back within seconds and nothing is lost. The *Promote release* workflow's verification step fails on a
+503 and prints this hint. The app now also retries a busy port for 30 s and drops keep-alive sockets on SIGTERM,
+so a slow hand-over between processes can't crash it.
+
+Runtime logs: hPanel → Node.js → Logs, or `hosting_nodejs_runtime-logs`. Log lines use `timestamp`/`level`/`message`
+so Hostinger shows them with their real level.

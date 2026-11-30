@@ -1,7 +1,7 @@
 # Deployment — Hostinger (natureblends.in)
 
 > **Status (30 Nov 2026, 18:30 IST): live.** `https://natureblends.in` serves this application from Hostinger, built from
-> branch `production` (commit `eec9651`, first release). A staging copy runs on Hostinger's preview host
+> branch `production` (first release `eec9651`, now `bf9f4fd`). A staging copy runs on Hostinger's preview host
 > `https://joyous-white-cod-36.hostingersite.com` from branch `staging`, with its own database and storage, and is hidden
 > from search engines. Payments are in **test mode** until Razorpay keys are added (section 8).
 
@@ -15,7 +15,7 @@
 | Build | Node 22 · Express preset · `npm run build` · entry `server/src/index.js` | same |
 | Database | `u935782097_nbprod` (MySQL on 127.0.0.1:3306) | `u935782097_nbstaging` |
 | Persistent files | `/home/u935782097/natureblends-data/production/{uploads,backups}` | `/home/u935782097/natureblends-data/staging/{uploads,backups}` |
-| Env vars (hPanel → Node.js → Environment) | `NODE_ENV PUBLIC_URL TRUST_PROXY COOKIE_SECURE SESSION_SECRET ADMIN_SETUP_TOKEN DB_* UPLOAD_DIR BACKUP_DIR MIGRATE_ON_START SEED_ON_START PAYMENT_MODE=test LOG_LEVEL` | same + `SITE_NOINDEX=true` |
+| Env vars (hPanel → Node.js → Environment) | `NODE_ENV PUBLIC_URL TRUST_PROXY COOKIE_SECURE SESSION_SECRET DB_* UPLOAD_DIR BACKUP_DIR MIGRATE_ON_START SEED_ON_START PAYMENT_MODE=test LOG_LEVEL` | same + `SITE_NOINDEX=true` |
 | Payments | test mode (orders recorded, never marked paid) | test mode |
 
 Secrets (DB passwords, session secrets, setup tokens) live only in hPanel's environment variables. To change one with
@@ -40,13 +40,16 @@ but nothing links to it any more.
 2. Actions → **Promote release** → `staging` → check the staging site → **Promote release** → `production`.
    (Hostinger rebuilds on every push to those branches, in ~30 s.) Before a release that adds a migration, take a backup.
 3. Rollback: run **Promote release** with `ref` = the previous production commit.
+4. If the site answers 503 right after a deploy, restart the Node.js app in hPanel (see `docs/TROUBLESHOOTING.md`).
+   This happened twice in the first four production deploys and was fixed each time by a restart.
 
 ### Creating the owner account (one time)
 
 No admin exists on production and there are no default credentials. Open `https://natureblends.in/admin`: while the
 admin table is empty and `ADMIN_SETUP_TOKEN` is set, it shows **Create the owner account**. Enter the setup token
 (handed over privately), your name, email and a password of your choice. The form closes permanently once the owner
-exists; then delete `ADMIN_SETUP_TOKEN` in hPanel → Node.js → Environment variables (and restart). Add staff in
+exists; then delete `ADMIN_SETUP_TOKEN` in hPanel → Node.js → Environment variables (and restart).
+**Done for production on 30 Nov 2026:** the owner account was created and the token removed. Add staff in
 Admin → Security. (SSH alternative: `npm run create-admin`.)
 
 ---

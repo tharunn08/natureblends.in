@@ -19,6 +19,10 @@ fi
 
 echo "Verifying $SITE"
 code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE/api/health"); [ "$code" = 200 ] && pass "liveness /api/health" || bad "liveness /api/health ($code)"
+if [ "$code" = 503 ]; then
+  echo "  HINT: a 503 right after a Hostinger deploy usually means the platform skipped 'Stopping processes from the"
+  echo "        previous version'. hPanel → Websites → $(echo "$SITE" | sed -E 's#https?://##') → Node.js → Restart, then re-run this check."
+fi
 body=$(curl -s "$SITE/api/health/ready"); echo "$body" | grep -q '"status":"ok"' && pass "readiness (database, migrations, storage)" || bad "readiness: $body"
 host=$(echo "$SITE" | sed -E 's#https?://([^/]+).*#\1#')
 if [[ "$SITE" == https://* ]]; then
