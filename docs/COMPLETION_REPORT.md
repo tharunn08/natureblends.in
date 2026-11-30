@@ -13,7 +13,7 @@ verified in CI or on the server**, and what was **not done** because access was 
 
 ## Website
 
-- **Production: https://natureblends.in — live** (currently `bf9f4fd`; `www` and `http://` 301-redirect to `https://natureblends.in`).
+- **Production: https://natureblends.in — live** (currently `72854ef`; `www` and `http://` 301-redirect to `https://natureblends.in`).
 - Post-deploy 503s on launch day were traced to Hostinger's 3-second `listen()` limit and fixed (listen first,
   startup gate). See `docs/TROUBLESHOOTING.md`.
 - **Staging: https://joyous-white-cod-36.hostingersite.com** — branch `staging`, own DB, noindex.

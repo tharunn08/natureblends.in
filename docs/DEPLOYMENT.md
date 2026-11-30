@@ -1,7 +1,7 @@
 # Deployment — Hostinger (natureblends.in)
 
 > **Status (30 Nov 2026, 18:30 IST): live.** `https://natureblends.in` serves this application from Hostinger, built from
-> branch `production` (first release `eec9651`, now `bf9f4fd`). A staging copy runs on Hostinger's preview host
+> branch `production` (first release `eec9651`, now `72854ef`). A staging copy runs on Hostinger's preview host
 > `https://joyous-white-cod-36.hostingersite.com` from branch `staging`, with its own database and storage, and is hidden
 > from search engines. Payments are in **test mode** until Razorpay keys are added (section 8).
 
@@ -38,7 +38,9 @@ but nothing links to it any more.
 
 1. Merge to `main`; CI must be green (lint, unit, build, MySQL integration, backup→restore, browser E2E, audit, gitleaks).
 2. Actions → **Promote release** → `staging` → check the staging site → **Promote release** → `production`.
-   (Hostinger rebuilds on every push to those branches, in ~30 s.) Before a release that adds a migration, take a backup.
+   (Hostinger rebuilds on every push to those branches, in ~30 s. Its webhook occasionally lags by several minutes;
+   if `/api/health` still shows the old version after ~3 minutes, start the build from hPanel → Git/Deployments or with
+   `hosting_deploy`.) Before a release that adds a migration, take a backup.
 3. Rollback: run **Promote release** with `ref` = the previous production commit.
 4. If the site answers 503 right after a deploy, restart the Node.js app in hPanel (see `docs/TROUBLESHOOTING.md`).
    The cause seen on launch day (startup work before `listen()` exceeding Hostinger's 3-second limit) is fixed.
