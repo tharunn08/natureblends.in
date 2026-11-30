@@ -101,9 +101,11 @@ test('catalogue is served from MySQL with all seeded products and variant images
   const diffuser = await c.get('/api/products/hanging-car-diffuser');
   assert.equal(diffuser.data.product.variants.length, 7);
   for (const v of diffuser.data.product.variants) assert.equal(v.imageIds.length, 2, `variant ${v.name} has its photo + packshot`);
-  for (const item of list.data.items) {
+  // Gayatri JapaMala's only source image is its pack photo in the catalogue (none in the ZIP).
+  for (const item of list.data.items.filter((x) => x.slug !== 'gayatri-japamala')) {
     const d = await c.get(`/api/products/${item.slug}`);
     assert.ok(d.data.product.images.length >= 2, `${item.slug} has a gallery (≥2 images)`);
+    assert.ok(item.hoverImage, `${item.slug} card has a hover image`);
   }
   const spray = await c.get('/api/products/car-perfume-spray-fragrance-card');
   assert.equal(spray.data.product.variants.length, 7, 'spray-only / card-only variants stay hidden until activated');
