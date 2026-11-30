@@ -14,8 +14,8 @@ verified in CI or on the server**, and what was **not done** because access was 
 ## Website
 
 - **Production: https://natureblends.in — live** (currently `bf9f4fd`; `www` and `http://` 301-redirect to `https://natureblends.in`).
-- Known platform issue: right after a deploy Hostinger sometimes leaves the app answering 503 until a restart (2 of 4
-  deploys). See `docs/TROUBLESHOOTING.md`.
+- Post-deploy 503s on launch day were traced to Hostinger's 3-second `listen()` limit and fixed (listen first,
+  startup gate). See `docs/TROUBLESHOOTING.md`.
 - **Staging: https://joyous-white-cod-36.hostingersite.com** — branch `staging`, own DB, noindex.
 - SSL: valid certificate, HSTS, HTTP→HTTPS redirect verified.
 - The previous Website Builder placeholder ("NexaPulse" template) was deleted with the owner's approval. Business email

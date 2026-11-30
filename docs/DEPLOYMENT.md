@@ -41,7 +41,7 @@ but nothing links to it any more.
    (Hostinger rebuilds on every push to those branches, in ~30 s.) Before a release that adds a migration, take a backup.
 3. Rollback: run **Promote release** with `ref` = the previous production commit.
 4. If the site answers 503 right after a deploy, restart the Node.js app in hPanel (see `docs/TROUBLESHOOTING.md`).
-   This happened twice in the first four production deploys and was fixed each time by a restart.
+   The cause seen on launch day (startup work before `listen()` exceeding Hostinger's 3-second limit) is fixed.
 
 ### Creating the owner account (one time)
 

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { ping, one } from '../db.js';
 import { config } from '../config.js';
+import { startup } from '../lib/startup.js';
 
 const r = Router();
 const started = Date.now();
@@ -21,6 +22,7 @@ r.get('/health', (_req, res) => {
  * Reports pass/fail per check only — never hostnames, credentials or error text.
  */
 r.get('/health/ready', async (_req, res) => {
+  if (!startup.ready) return res.status(503).set('Cache-Control', 'no-store').json({ status: 'starting', version });
   const checks = {};
   try { checks.database = (await ping()) ? 'ok' : 'fail'; } catch { checks.database = 'fail'; }
   try {

@@ -19,7 +19,14 @@ const SEED_ASSETS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
  */
 const CATALOG_MARKER = 'system.catalog_seeded_at';
 
-export async function seed({ log = console } = {}) {
+/** Generate missing renditions for every seed image (safe to run in the background after the server is up). */
+export async function ensureSeedRenditions({ log = console } = {}) {
+  const stats = { renditions: 0 };
+  await ensureRenditions(stats, log);
+  return stats;
+}
+
+export async function seed({ log = console, renditions = true } = {}) {
   const stats = { categories: 0, products: 0, variants: 0, images: 0, renditions: 0, settings: 0, shipping: 0 };
 
   // New settings keys from later releases are always added (insert-if-missing, never overwritten).
@@ -34,7 +41,7 @@ export async function seed({ log = console } = {}) {
   if (!alreadySeeded) await seedCatalog(stats);
   await addGalleryImagesOnce(stats);
 
-  await ensureRenditions(stats, log);
+  if (renditions) await ensureRenditions(stats, log);
   log.info('seed_complete', { ...stats, catalog: alreadySeeded ? 'kept (already seeded)' : 'inserted' });
   return stats;
 }

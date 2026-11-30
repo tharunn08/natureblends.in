@@ -20,15 +20,16 @@
 
 ## Site answers 503 right after a deploy (Hostinger)
 
-**Seen on 30 Nov 2026.** Two of four production deploys left `natureblends.in` answering `503 Service Unavailable`
-until the app was restarted. Both times the Hostinger build log ended **without** the line *"Stopping processes from
-the previous version"*. In the deploys that worked, that line was there. The new processes logged `server_started` but
-received no traffic. Staging never showed it.
+**Seen on 30 Nov 2026, root cause found.** Hostinger's Node.js runtime treats an app as failed if it hasn't called
+`listen()` within about 3 seconds of starting. Its runtime log then says *"App did not call listen() within 3
+seconds"*. The app used to run migrations and seeding, and generate any missing image renditions, *before*
+listening. When that took longer than 3 s (new images, a slow database connection), the site answered 503 until
+someone restarted it.
 
-Fix: hPanel → Websites → natureblends.in → **Node.js → Restart** (or the API `hosting_nodejs_restart-application`).
-The site is back within seconds and nothing is lost. The *Promote release* workflow's verification step fails on a
-503 and prints this hint. The app now also retries a busy port for 30 s and drops keep-alive sockets on SIGTERM,
-so a slow hand-over between processes can't crash it.
+**Fixed:** the server now listens immediately. While migrations and seeding run (normally under a second), a startup
+gate answers `503 Retry-After: 5`, with a "back in a moment" page that refreshes itself. `/api/health` stays 200
+and `/api/health/ready` reports `starting`. Image renditions are generated in the background after the store opens.
+The app also retries a busy port for 30 s and drops keep-alive sockets on SIGTERM.
 
-Runtime logs: hPanel → Node.js → Logs, or `hosting_nodejs_runtime-logs`. Log lines use `timestamp`/`level`/`message`
-so Hostinger shows them with their real level.
+If a 503 ever persists: hPanel → Websites → natureblends.in → **Node.js → Restart**, then check the runtime logs
+(hPanel → Node.js → Logs, or `hosting_nodejs_runtime-logs`). Log lines use `timestamp`/`level`/`message`.

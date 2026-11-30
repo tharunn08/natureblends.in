@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './config.js';
+import { startupGate } from './lib/startup.js';
 import { requestContext, errorHandler, apiNotFound } from './middleware/http.js';
 import { csrf } from './middleware/csrf.js';
 import { loadSessions } from './middleware/auth.js';
@@ -30,6 +31,7 @@ export function createApp() {
   app.set('trust proxy', config.trustProxy);
 
   app.use(requestContext);
+  app.use(startupGate);
   // One canonical host: www.<domain> → <domain> (301), so cookies, carts and SEO signals never split.
   const canonical = (() => { try { return new URL(config.publicUrl); } catch { return null; } })();
   if (config.isProd && canonical && !canonical.hostname.startsWith('www.')) {
