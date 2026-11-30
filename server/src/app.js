@@ -30,6 +30,11 @@ export function createApp() {
   app.set('trust proxy', config.trustProxy);
 
   app.use(requestContext);
+  // One canonical host: www.<domain> → <domain> (301), so cookies, carts and SEO signals never split.
+  const canonical = (() => { try { return new URL(config.publicUrl); } catch { return null; } })();
+  if (config.isProd && canonical && !canonical.hostname.startsWith('www.')) {
+    app.use((req, res, next) => (req.hostname === `www.${canonical.hostname}` ? res.redirect(301, `${canonical.origin}${req.originalUrl}`) : next()));
+  }
   if (config.siteNoindex) {
     app.use((_req, res, next) => {
       res.set('X-Robots-Tag', 'noindex, nofollow');

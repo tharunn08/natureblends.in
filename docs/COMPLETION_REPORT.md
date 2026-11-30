@@ -3,23 +3,26 @@
 This report is deliberately candid: it separates what was **built and verified**, what was **built but can only be
 verified in CI or on the server**, and what was **not done** because access was unavailable.
 
-## Access during the session
+## Access used
 
-| Integration | Status | Effect |
-|---|---|---|
-| GitHub `tharunn08/natureblends.in` | Read-only (public). Request for push access was refused by the session's permission check | Repository inspected: **empty** (no commits, branches or workflows). Code delivered as a git bundle with full history instead of a push |
-| Hostinger | Connector sign-in expired | Hosting plan, existing site, domain/DNS, SSL, MySQL **not inspected**; **nothing deployed** |
-| Package registry (npm) | Blocked for this account | Express, mysql2, Vite and a MySQL server could not be installed or run in the sandbox |
+| Integration | Status |
+|---|---|
+| GitHub `tharunn08/natureblends.in` | Push access; `main`, `staging`, `production` branches. CI runs on every push. Release tags could not be pushed from the build session (proxy policy) — the *Promote release* workflow creates them on future releases |
+| Hostinger (account `u935782097`) | Connected: websites, databases, env vars, Git deploys, DNS checked/restored |
+| GitHub → Hostinger app | `natureblends.in` added to the Hostinger GitHub app's repository access (with the owner's GitHub Mobile confirmation) |
 
 ## Website
 
-- Production URL: **not deployed** — target `https://natureblends.in` (runbook: `docs/DEPLOYMENT.md`).
-- SSL verification: not performed (automated by `deploy/scripts/verify-deployment.sh` once deployed).
+- **Production: https://natureblends.in — live** (first release `eec9651`; `www.natureblends.in` 301-redirects to the apex).
+- **Staging: https://joyous-white-cod-36.hostingersite.com** — branch `staging`, own DB, noindex.
+- SSL: valid certificate, HSTS, HTTP→HTTPS redirect verified.
+- The previous Website Builder placeholder ("NexaPulse" template) was deleted with the owner's approval. Business email
+  on the domain was not affected; SPF/DMARC records removed by the switch were restored at once.
+- Payments: **test mode** (no money collected, orders never marked paid) until Razorpay keys are added.
 
 ## Repository
 
-- Target: `https://github.com/tharunn08/natureblends.in.git`, branch `main` (repository was empty).
-- Push: **not performed**. History delivered in `natureblends.in.bundle` (`git clone natureblends.in.bundle` → `git push`).
+- `https://github.com/tharunn08/natureblends.in` — `main` (development), `staging`, `production` (what Hostinger serves).
 
 ## Architecture
 
@@ -64,7 +67,7 @@ presets + custom range, comparison selector, granularity, category filter, CSV e
 ## Database
 
 30 tables (see `docs/DATABASE.md`), migration `001_initial_schema.sql`; persistence guarantees are covered by integration
-tests that run in CI. Not yet executed against a live MySQL in this session.
+tests that run in CI against MySQL 8, and the schema is live on Hostinger MySQL (`u935782097_nbprod`, `u935782097_nbstaging`).
 
 ## DevOps
 
@@ -77,9 +80,10 @@ off-site GitHub artifact workflow · Dependabot.
 
 ## Testing
 
-See `docs/TESTING.md` → *Results from the build session*. Summary: lint ✅, 31/31 unit ✅, migration check ✅, bundle ✅,
-image pipeline ✅, 16/16 browser smoke checks ✅ (against the UI fixture, not the real backend), ~45 screens reviewed ✅.
-Not run: 13 MySQL integration tests, E2E against the real backend, backup/restore round trip, all production checks.
+See `docs/TESTING.md` → *Results*. CI on the released commit: lint ✅ · 31 unit ✅ · 15 MySQL integration ✅ · migrations
+from empty ✅ · backup→restore round trip ✅ · Playwright desktop+mobile against the real backend ✅ · npm audit ✅ ·
+gitleaks ✅. Staging: full checkout with a test order, restart persistence, owner setup, pricing, image upload ✅.
+Production: health/readiness, TLS/HSTS/redirect, all pages, catalogue, images, SEO, admin lock-down ✅.
 
 ## Security
 
@@ -90,13 +94,15 @@ production boot checks; audit log; masked analytics. Details: `docs/SECURITY.md`
 ## Remaining work
 
 **Needs your access or decisions**
-1. Reconnect Hostinger (or follow `docs/DEPLOYMENT.md`) — inspect the existing site, back it up, create DB + storage folders, deploy, `create-admin`, verify.
-2. Push the bundle to GitHub (or grant Claude push access), let CI run — **first CI run executes the integration and E2E tests for the first time**; commit the generated `package-lock.json`.
+1. Create the owner account at `https://natureblends.in/admin` with the one-time setup token, then delete
+   `ADMIN_SETUP_TOKEN` in hPanel (see `docs/DEPLOYMENT.md` → *Creating the owner account*).
+2. GitHub → Settings → Environments → `production`: add yourself as a required reviewer so releases need approval.
 3. Razorpay: live keys + webhook secret (KYC). Until then checkout runs in clearly-labelled test mode.
 4. Final prices; GST rates & HSN codes; GSTIN for invoices; shipping rates; COD yes/no.
 5. Product info marked `[TO CONFIRM]`: Sacred Dhoop scents & net contents, diffuser volume, Datta Panchgavya & JayaGuru ingredients, whether sprays/cards sell separately.
 6. Brand story (founding year, mission), social handles, policy texts reviewed by a professional.
-7. Email provider for order confirmations and password resets.
+7. Email provider for order confirmations and password resets (the domain already has Hostinger mailboxes; SMTP can be wired to care@).
+8. Optional: hPanel cron for nightly backups (`docs/DEPLOYMENT.md` §10) once SSH paths are confirmed.
 
 **Not implemented / known limits**
 - Transactional email delivery (architecture only); admin 2FA; shipping-carrier integration (tracking numbers are entered manually); stock turnover metric (needs cost + history); multi-process rate limiting.

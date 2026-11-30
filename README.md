@@ -6,6 +6,10 @@ Production-oriented e-commerce platform for **Nature Blends**: a premium storefr
 business-intelligence analytics workspace, a secure Express + MySQL API, and a DevOps setup (Docker, GitHub Actions CI,
 gated CD to Hostinger, backups, rollback).
 
+**Live:** https://natureblends.in (branch `production`) · **Staging:** https://joyous-white-cod-36.hostingersite.com
+(branch `staging`) · payments in test mode until Razorpay keys are configured · status and next steps:
+[`docs/COMPLETION_REPORT.md`](docs/COMPLETION_REPORT.md), operations: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+
 | | |
 |---|---|
 | **Storefront** | React 19 SPA (Vite), server-rendered SEO `<head>` + JSON-LD, 22 pages, mobile-first |

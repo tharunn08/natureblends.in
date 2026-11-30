@@ -28,22 +28,45 @@ BASE_URL=http://localhost:3000 ADMIN_EMAIL=… ADMIN_PASSWORD=… npm run test:e
 engine, plus a generated order history so the admin analytics screens can be reviewed. Every analytics payload is
 `demo: true` and the admin shows a striped **DEMO DATA** banner. Never deploy it.
 
-## Results from the build session (30 Nov 2026)
+## Results (30 Nov 2026)
 
-The build sandbox had **no package-registry access**, so Express, mysql2, Vite and a MySQL server could not be installed
-there. What was and was not executed:
+### GitHub Actions CI — run `46423431215` on `eec9651` (the first production release): all jobs green
 
-| Check | Result |
-|---|---|
-| ESLint (all workspaces) | ✅ pass, 0 problems |
-| Unit tests | ✅ 31/31 pass |
-| Migration safety check | ✅ pass |
-| Syntax check of every server file (`node --check`) | ✅ pass |
-| Frontend production bundle | ✅ built with esbuild (the engine Vite uses) — 515 KB total JS+CSS before gzip, admin fully code-split. `vite build` itself not run |
-| Image pipeline (real sharp) | ✅ 34 masters → 136 WebP renditions, all 33 ZIP images mapped, 0 unmapped |
-| Browser smoke test (Playwright, Chromium, desktop + mobile) | ✅ 16/16 — **against the UI fixture server**, not the real Express/MySQL backend |
-| Visual review | ✅ ~45 screenshots of storefront (desktop + mobile) and every admin screen reviewed; layout bugs found were fixed |
-| Integration tests against MySQL | ⏳ **not run** — written for CI; first CI run will execute them |
-| E2E against the real backend | ⏳ **not run** — CI `e2e` job |
-| Backup/restore round trip | ⏳ **not run** — CI job |
-| Production deployment tests | ⏳ **not run** — not deployed (see DEPLOYMENT.md) |
+| Job | What ran | Result |
+|---|---|---|
+| Lint · unit · build · migration safety | ESLint, 31 unit tests, `vite build`, destructive-migration check | ✅ |
+| API + database integration (MySQL 8) | 15 integration tests (migrations, seed, server-priced idempotent checkout, overselling, roles, audit, owner-setup lock-out, price propagation, re-seed safety, order lifecycle, analytics vs raw SQL, caching headers, restart persistence, SEO); migrations from an empty DB twice; backup → restore round trip with row-count check | ✅ |
+| Browser smoke test | Playwright desktop + mobile against the real Express + MySQL app, including admin sign-in | ✅ |
+| Dependency audit & secret scan | `npm audit --omit=dev --audit-level=high`, gitleaks | ✅ |
+
+The first CI runs surfaced five real problems, all fixed before release: a high-severity zod advisory (upgraded to
+4.6.7), root npm scripts not forwarding arguments (`backup -- --verify`), the e2e job lacking dev dependencies, a
+production cookie check that blocked loopback CI, and backups writing JSON-scalar columns unquoted (restore failed).
+
+### Hostinger staging (`joyous-white-cod-36.hostingersite.com`)
+
+Verified in a real browser: readiness (database, migrations, storage) · 15 products / 6 categories from MySQL · product
+page SSR title + JSON-LD · WebP renditions from persistent storage · sitemap (30 URLs) · CSRF rejection (403) · cart
+ignores a client-sent price · inclusive GST and free-shipping threshold · **test order NB-261130-CZM22 placed through the
+checkout UI**, shown as *Test / Pending*, stock decremented 45 → 43, excluded from revenue · app restart (env change):
+order, stock and data intact, seed did not overwrite anything · one-time owner setup rejects a wrong token, creates the
+owner with the right one, then closes · admin dashboard, inline price change → product page + price history + audit
+trail · image upload processed by sharp on the server into 4 renditions, then deleted.
+
+Issues found on staging and fixed in `eec9651`: unstyled admin sign-in screen, CDN caching catalogue JSON (prices lagged
+edits by minutes), conversion/funnel counting test orders, missing admin page titles.
+
+### Production (`https://natureblends.in`)
+
+Verified after the first deploy: readiness ok on `eec9651` · valid TLS (browser) · HSTS · `http://` → `https://` ·
+`www` served (now 301 → apex) · homepage, shop, category, product, about, contact, FAQ, 4 policies, track-order, account,
+cart, checkout, admin all 200; unknown product 404 · 15 products, 6 categories · product JSON-LD with ₹399.00 · images
+from `/home/u935782097/natureblends-data/production/uploads` · sitemap with `https://natureblends.in/...` URLs · robots
+· admin API 401 anonymously · cart quote server-priced (client price ignored) · only the *test* payment method offered.
+No test order was placed on production, to keep its order history clean. Email DNS (MX/SPF/DKIM/DMARC) confirmed
+intact after the switch.
+
+### Earlier, in the build sandbox (no registry access)
+
+ESLint, unit tests, migration check, esbuild bundle, sharp image pipeline (136 renditions), 16/16 smoke checks against
+the UI fixture and ~45 screenshots reviewed.

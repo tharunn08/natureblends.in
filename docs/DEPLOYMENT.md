@@ -1,8 +1,57 @@
 # Deployment — Hostinger (natureblends.in)
 
-> **Status at hand-off:** the application has **not** been deployed by Claude. The Hostinger connection was not signed in
-> during the build session, so the hosting plan, existing website, domain/DNS, SSL and MySQL could not be inspected.
-> Follow this runbook (≈ 45 minutes the first time), or reconnect Hostinger and ask Claude to perform it.
+> **Status (30 Nov 2026, 18:30 IST): live.** `https://natureblends.in` serves this application from Hostinger, built from
+> branch `production` (commit `eec9651`, first release). A staging copy runs on Hostinger's preview host
+> `https://joyous-white-cod-36.hostingersite.com` from branch `staging`, with its own database and storage, and is hidden
+> from search engines. Payments are in **test mode** until Razorpay keys are added (section 8).
+
+### What is configured (as deployed)
+
+| | Production | Staging |
+|---|---|---|
+| Hostinger account / order | `u935782097` / Business (54477466) | same |
+| Website | `natureblends.in` (+ `www` → 301 to apex) | `joyous-white-cod-36.hostingersite.com` |
+| Git auto-deploy | `tharunn08/natureblends.in` → branch `production` | branch `staging` |
+| Build | Node 22 · Express preset · `npm run build` · entry `server/src/index.js` | same |
+| Database | `u935782097_nbprod` (MySQL on 127.0.0.1:3306) | `u935782097_nbstaging` |
+| Persistent files | `/home/u935782097/natureblends-data/production/{uploads,backups}` | `/home/u935782097/natureblends-data/staging/{uploads,backups}` |
+| Env vars (hPanel → Node.js → Environment) | `NODE_ENV PUBLIC_URL TRUST_PROXY COOKIE_SECURE SESSION_SECRET ADMIN_SETUP_TOKEN DB_* UPLOAD_DIR BACKUP_DIR MIGRATE_ON_START SEED_ON_START PAYMENT_MODE=test LOG_LEVEL` | same + `SITE_NOINDEX=true` |
+| Payments | test mode (orders recorded, never marked paid) | test mode |
+
+Secrets (DB passwords, session secrets, setup tokens) live only in hPanel's environment variables. To change one with
+the API you must send the **full** variable set (it is a full replace); in hPanel you can edit a single variable.
+
+**Email is untouched.** `natureblends.in` has Hostinger business email (care@, info@ and others). Replacing the old
+Website Builder placeholder removed the SPF and DMARC TXT records; they were restored immediately and the zone now
+matches its pre-switch state plus an `ftp` A record: MX `mx1/mx2.hostinger.com`, SPF `v=spf1 include:_spf.mail.hostinger.com ~all`,
+DMARC `v=DMARC1; p=none`, DKIM `hostingermail-{a,b,c}._domainkey`, `autodiscover`/`autoconfig`.
+
+**CDN.** Hostinger's CDN (`server: hcdn`) sits in front of both sites. API responses are `no-store` by default and
+public catalogue JSON is `public, no-cache` (revalidated with ETags), so price and content edits show immediately.
+Product images are immutable and cached; a deleted image may stay reachable at its old URL until the CDN entry expires,
+but nothing links to it any more.
+
+**Robots on the preview host.** Hostinger's CDN answers `/robots.txt` on `*.hostingersite.com` itself; the app adds
+`X-Robots-Tag: noindex` on staging so it is never indexed either way.
+
+### Releasing a change
+
+1. Merge to `main`; CI must be green (lint, unit, build, MySQL integration, backup→restore, browser E2E, audit, gitleaks).
+2. Actions → **Promote release** → `staging` → check the staging site → **Promote release** → `production`.
+   (Hostinger rebuilds on every push to those branches, in ~30 s.) Before a release that adds a migration, take a backup.
+3. Rollback: run **Promote release** with `ref` = the previous production commit.
+
+### Creating the owner account (one time)
+
+No admin exists on production and there are no default credentials. Open `https://natureblends.in/admin`: while the
+admin table is empty and `ADMIN_SETUP_TOKEN` is set, it shows **Create the owner account**. Enter the setup token
+(handed over privately), your name, email and a password of your choice. The form closes permanently once the owner
+exists; then delete `ADMIN_SETUP_TOKEN` in hPanel → Node.js → Environment variables (and restart). Add staff in
+Admin → Security. (SSH alternative: `npm run create-admin`.)
+
+---
+
+The sections below are the original from-scratch runbook, kept for rebuilding the setup elsewhere.
 
 ## 0. What Hostinger provides (and what we rely on)
 
