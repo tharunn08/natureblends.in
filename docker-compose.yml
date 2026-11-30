@@ -1,0 +1,52 @@
+# Local development / reproducible testing stack.
+#   cp .env.example .env   (then set SESSION_SECRET)
+#   docker compose up --build
+#   docker compose exec app npm run create-admin --workspace server
+# Data persists in named volumes (mysql-data, app-data) across restarts and rebuilds.
+services:
+  db:
+    image: mysql:8.0
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-natureblends}
+      MYSQL_USER: ${DB_USER:-natureblends}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-natureblends-dev}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root-dev-only}
+      TZ: UTC
+    ports: ["3307:3306"]
+    volumes: [mysql-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${DB_ROOT_PASSWORD:-root-dev-only}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      PUBLIC_URL: http://localhost:3000
+      COOKIE_SECURE: "false"
+      TRUST_PROXY: "0"
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-natureblends}
+      DB_USER: ${DB_USER:-natureblends}
+      DB_PASSWORD: ${DB_PASSWORD:-natureblends-dev}
+      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env (32+ chars)}
+      MIGRATE_ON_START: "true"
+      SEED_ON_START: "true"
+      PAYMENT_MODE: ${PAYMENT_MODE:-test}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      UPLOAD_DIR: /data/uploads
+      BACKUP_DIR: /data/backups
+    ports: ["3000:3000"]
+    volumes: [app-data:/data]
+
+volumes:
+  mysql-data:
+  app-data:

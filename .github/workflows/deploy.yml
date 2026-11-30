@@ -1,0 +1,76 @@
+# Controlled delivery for Hostinger's Git-based Node.js hosting.
+#
+# Hostinger auto-deploys whichever branch its app is connected to. We connect:
+#   staging.natureblends.in  →  branch `staging`
+#   natureblends.in          →  branch `production`
+# Nothing is pushed to those branches by hand. This workflow promotes an exact, CI-green commit,
+# and the `production` GitHub Environment requires a reviewer's approval before it runs.
+# Rollback = run this workflow again with `ref` set to the previous release tag.
+name: Promote release
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy
+        type: choice
+        options: [staging, production]
+        default: staging
+      ref:
+        description: Commit SHA, tag or branch to release (default main)
+        default: main
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: deploy-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Verify CI passed for this commit
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, ref: '${{ inputs.ref }}' }
+      - id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Require a successful CI run on this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ok=$(gh run list --workflow ci.yml --commit "${{ steps.sha.outputs.sha }}" --json conclusion --jq '[.[] | select(.conclusion=="success")] | length')
+          if [ "${ok:-0}" -lt 1 ]; then echo "::error::No successful CI run for ${{ steps.sha.outputs.sha }} — refusing to deploy."; exit 1; fi
+
+  promote:
+    name: Promote to ${{ inputs.target }}
+    needs: gate
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.target }}
+      url: ${{ inputs.target == 'production' && 'https://natureblends.in' || 'https://staging.natureblends.in' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Record previous release (for rollback)
+        id: prev
+        run: echo "sha=$(git rev-parse origin/${{ inputs.target }} 2>/dev/null || echo none)" >> "$GITHUB_OUTPUT"
+      - name: Fast-forward deploy branch to the verified commit
+        run: |
+          git config user.name "release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git push --force-with-lease origin "${{ needs.gate.outputs.sha }}:refs/heads/${{ inputs.target }}"
+          tag="release-${{ inputs.target }}-$(date -u +%Y%m%d-%H%M%S)"
+          git tag -a "$tag" "${{ needs.gate.outputs.sha }}" -m "Release to ${{ inputs.target }} (previous: ${{ steps.prev.outputs.sha }})"
+          git push origin "$tag"
+          echo "### Released \`${{ needs.gate.outputs.sha }}\` to ${{ inputs.target }} as \`$tag\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Previous release: \`${{ steps.prev.outputs.sha }}\` — to roll back, re-run this workflow with ref=${{ steps.prev.outputs.sha }}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Wait for Hostinger to build and verify the live site
+        env:
+          SITE: ${{ inputs.target == 'production' && 'https://natureblends.in' || 'https://staging.natureblends.in' }}
+          EXPECT_SHA: ${{ needs.gate.outputs.sha }}
+        run: bash deploy/scripts/verify-deployment.sh "$SITE"

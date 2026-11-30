@@ -1,0 +1,156 @@
+name: CI
+
+on:
+  push:
+    branches: [main, staging, production]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint · unit tests · build · migration safety
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: '**/package.json' }
+      - name: Install dependencies
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Migration safety check (additive-only, applied files immutable)
+        run: npm run migrate:check
+        env:
+          MIGRATION_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+      - name: Build frontend
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with: { name: web-dist, path: web/dist, retention-days: 7 }
+
+  integration:
+    name: API + database integration (MySQL 8)
+    runs-on: ubuntu-latest
+    needs: quality
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: natureblends_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot" --health-interval=5s --health-timeout=3s --health-retries=30
+    env:
+      NODE_ENV: test
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: root
+      DB_NAME: natureblends_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: '**/package.json' }
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - uses: actions/download-artifact@v4
+        with: { name: web-dist, path: web/dist }
+      - name: Integration tests (migrations, seed, checkout transaction, roles, analytics, persistence)
+        run: npm run test:integration
+      - name: Migrations apply cleanly to an empty database and are idempotent
+        run: |
+          mysql -h 127.0.0.1 -uroot -proot -e "DROP DATABASE IF EXISTS nb_migrate; CREATE DATABASE nb_migrate"
+          DB_NAME=nb_migrate npm run migrate
+          DB_NAME=nb_migrate npm run migrate
+          DB_NAME=nb_migrate npm run migrate:status
+      - name: Backup → restore round-trip
+        run: |
+          DB_NAME=natureblends_test BACKUP_DIR=/tmp/nb-backups npm run backup -- --verify
+          mysql -h 127.0.0.1 -uroot -proot -e "CREATE DATABASE nb_restore"
+          f=$(ls /tmp/nb-backups/*.sql.gz | head -1)
+          DB_NAME=nb_restore BACKUP_DIR=/tmp/nb-backups2 npm run restore -- --file=$f --confirm=nb_restore --no-safety-backup
+          a=$(mysql -h 127.0.0.1 -uroot -proot -N -e "SELECT COUNT(*) FROM natureblends_test.orders")
+          b=$(mysql -h 127.0.0.1 -uroot -proot -N -e "SELECT COUNT(*) FROM nb_restore.orders")
+          test "$a" = "$b" && echo "restore verified: $a orders"
+
+  e2e:
+    name: Browser smoke test (desktop + mobile)
+    runs-on: ubuntu-latest
+    needs: quality
+    services:
+      mysql:
+        image: mysql:8.0
+        env: { MYSQL_ROOT_PASSWORD: root, MYSQL_DATABASE: natureblends_e2e }
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot" --health-interval=5s --health-timeout=3s --health-retries=30
+    env:
+      NODE_ENV: production
+      PORT: 3000
+      PUBLIC_URL: http://localhost:3000
+      COOKIE_SECURE: 'false'
+      TRUST_PROXY: '0'
+      DB_HOST: 127.0.0.1
+      DB_USER: root
+      DB_PASSWORD: root
+      DB_NAME: natureblends_e2e
+      SESSION_SECRET: ci-only-session-secret-0123456789abcdef0123456789
+      UPLOAD_DIR: /tmp/nb-uploads
+      MIGRATE_ON_START: 'true'
+      SEED_ON_START: 'true'
+      PAYMENT_MODE: test
+      ADMIN_EMAIL: ci-owner@example.com
+      ADMIN_PASSWORD: Ci-owner-password-2026
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: '**/package.json' }
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - run: npx playwright install --with-deps chromium
+      - uses: actions/download-artifact@v4
+        with: { name: web-dist, path: web/dist }
+      - name: Start app (migrates + seeds on boot)
+        run: |
+          npm start > /tmp/app.log 2>&1 &
+          for i in $(seq 1 60); do curl -fs localhost:3000/api/health/ready && break; sleep 2; done
+          curl -fs localhost:3000/api/health/ready
+      - name: Provision CI owner account
+        run: |
+          node --input-type=module -e "
+            const { query, closePool } = await import('./server/src/db.js');
+            const { hashPassword } = await import('./server/src/lib/security.js');
+            await query(\"INSERT INTO admins (name, email, role, password_hash) VALUES ('CI Owner', ?, 'owner', ?)\", [process.env.ADMIN_EMAIL, await hashPassword(process.env.ADMIN_PASSWORD)]);
+            await closePool();"
+      - name: Smoke test
+        run: npm run test:e2e
+      - name: App log
+        if: always()
+        run: tail -n 200 /tmp/app.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: e2e-screenshots, path: tests/e2e/artifacts, retention-days: 14 }
+
+  security:
+    name: Dependency audit & secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: npm audit (production dependencies, high+)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

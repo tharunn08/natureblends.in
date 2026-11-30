@@ -1,0 +1,45 @@
+# Off-site database backup: runs the in-app backup over SSH on Hostinger and stores the
+# encrypted dump as a GitHub Actions artifact (90-day retention). Skips cleanly if SSH
+# secrets are not configured. Primary backups are Hostinger's daily backups + the hPanel cron job.
+name: Off-site backup
+
+on:
+  schedule:
+    - cron: '30 20 * * *'   # 02:00 IST daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Check configuration
+        id: cfg
+        run: |
+          if [ -z "${{ secrets.HOSTINGER_SSH_HOST }}" ] || [ -z "${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"; echo "::notice::Backup secrets not configured — skipping."
+          fi
+      - name: Run backup on the server and fetch it
+        if: steps.cfg.outputs.skip != 'true'
+        env:
+          SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          USER: ${{ secrets.HOSTINGER_SSH_USER }}
+          APP_DIR: ${{ secrets.HOSTINGER_APP_DIR }}
+        run: |
+          install -m 600 /dev/null key && echo "$SSH_KEY" > key
+          ssh -i key -p "${PORT:-65002}" -o StrictHostKeyChecking=accept-new "$USER@$HOST" "cd $APP_DIR && npm run backup -- --verify" | tee out.json
+          f=$(grep -o '"backup": *"[^"]*"' out.json | sed 's/.*: *"\(.*\)"/\1/')
+          scp -i key -P "${PORT:-65002}" "$USER@$HOST:$f" backup.sql.gz
+          scp -i key -P "${PORT:-65002}" "$USER@$HOST:$f.sha256" backup.sql.gz.sha256
+          rm key
+      - name: Encrypt
+        if: steps.cfg.outputs.skip != 'true'
+        run: gpg --batch --yes --pinentry-mode loopback --passphrase "${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}" -c backup.sql.gz && rm backup.sql.gz
+      - uses: actions/upload-artifact@v4
+        if: steps.cfg.outputs.skip != 'true'
+        with: { name: 'db-backup-${{ github.run_id }}', path: 'backup.sql.gz*', retention-days: 90 }
