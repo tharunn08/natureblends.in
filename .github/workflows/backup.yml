@@ -40,6 +40,6 @@ jobs:
       - name: Encrypt
         if: steps.cfg.outputs.skip != 'true'
         run: gpg --batch --yes --pinentry-mode loopback --passphrase "${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}" -c backup.sql.gz && rm backup.sql.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.cfg.outputs.skip != 'true'
         with: { name: 'db-backup-${{ github.run_id }}', path: 'backup.sql.gz*', retention-days: 90 }
