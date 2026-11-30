@@ -35,7 +35,8 @@ export const config = {
   publicUrl: (env.PUBLIC_URL || 'http://localhost:3000').replace(/\/$/, ''),
   trustProxy: int(env.TRUST_PROXY, isProd ? 1 : 0),
   db: {
-    host: env.DB_HOST || '127.0.0.1',
+    // Hostinger (and most shared hosts) grant app DB users on 127.0.0.1; "localhost" may resolve to ::1 in Node.
+    host: !env.DB_HOST || env.DB_HOST === 'localhost' ? '127.0.0.1' : env.DB_HOST,
     port: int(env.DB_PORT, 3306),
     user: env.DB_USER || 'natureblends',
     password: env.DB_PASSWORD || '',
