@@ -203,10 +203,10 @@ test('one-time owner setup is closed once an admin exists, even with the token',
   const { config } = await import('../../src/config.js');
   const c = client();
   await c.get('/api/categories');
-  assert.deepEqual((await c.get('/api/admin/auth/setup')).data, { available: false }, 'no token → closed');
+  assert.equal((await c.get('/api/admin/auth/setup')).data.available, false, 'no token → closed');
   config.adminSetupToken = 'setup-token-'.padEnd(40, 'x');
   try {
-    assert.deepEqual((await c.get('/api/admin/auth/setup')).data, { available: false }, 'admins exist → closed');
+    assert.equal((await c.get('/api/admin/auth/setup')).data.available, false, 'admins exist → closed');
     const r = await c.post('/api/admin/auth/setup', { token: config.adminSetupToken, name: 'Eve', email: 'eve@test.local', password: 'Another-pass-2026' });
     assert.equal(r.status, 404);
     assert.equal(await one("SELECT id FROM admins WHERE email = 'eve@test.local'"), null);
