@@ -219,7 +219,7 @@ test('one sign-in for everyone: admins go to /admin, customers to their account,
   _resetRateLimits();
   const c = client();
   await c.get('/api/categories');
-  const asAdmin = await c.post('/api/auth/login', { email: 'owner@test.local', password: 'Owner-pass-2026' });
+  const asAdmin = await c.post('/api/auth/login', { email: 'owner@test.local', password: 'Owner-pass-2026' }); // gitleaks:allow (test fixture)
   assert.equal(asAdmin.status, 200);
   assert.equal(asAdmin.data.kind, 'admin');
   assert.equal(asAdmin.data.redirect, '/admin');
@@ -237,8 +237,8 @@ test('one sign-in for everyone: admins go to /admin, customers to their account,
 
   const anon = client();
   await anon.get('/api/categories');
-  const wrongAdmin = await anon.post('/api/auth/login', { email: 'owner@test.local', password: 'nope-1234' });
-  const unknown = await anon.post('/api/auth/login', { email: 'nobody@test.local', password: 'nope-1234' });
+  const wrongAdmin = await anon.post('/api/auth/login', { email: 'owner@test.local', password: 'nope-1234' }); // gitleaks:allow (test fixture)
+  const unknown = await anon.post('/api/auth/login', { email: 'nobody@test.local', password: 'nope-1234' }); // gitleaks:allow (test fixture)
   assert.equal(wrongAdmin.status, 401);
   assert.deepEqual([wrongAdmin.data.error, unknown.status], [unknown.data.error, 401], 'identical error for admin, customer or unknown');
 });
