@@ -5,7 +5,7 @@ import { config } from '../../config.js';
 import { validate, httpError } from '../../middleware/http.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
 import { createSession, destroySession, requireAdmin, revokeAllSessions, PERMISSIONS } from '../../middleware/auth.js';
-import { verifyPassword, burnPasswordCheck, hashPassword, passwordProblems, safeEqual, sha256 } from '../../lib/security.js';
+import { verifyPassword, burnPasswordCheck, hashPassword, passwordProblems, safeEqual, sha256, MIN_PASSWORD_LENGTH } from '../../lib/security.js';
 import { audit } from '../../services/audit.js';
 
 const r = Router();
@@ -46,7 +46,7 @@ r.post('/setup', setupLimit, validate(z.object({
   token: z.string().min(1).max(200),
   name: z.string().trim().min(1).max(120),
   email: z.string().trim().toLowerCase().email().max(190),
-  password: z.string().min(12).max(200),
+  password: z.string().min(MIN_PASSWORD_LENGTH).max(200),
 })), async (req, res) => {
   const { token, name, email, password } = req.valid.body;
   if (!(await setupAvailable())) throw httpError(404, 'Owner setup is not available.');
@@ -77,7 +77,7 @@ r.post('/logout', async (req, res) => {
 r.get('/me', requireAdmin(), (req, res) => res.json({ admin: profile(req.admin) }));
 
 r.post('/change-password', requireAdmin(), rateLimit({ name: 'admin-pw', windowMs: 15 * 60_000, max: 10 }),
-  validate(z.object({ current: z.string().min(1).max(200), password: z.string().min(12).max(200) })), async (req, res) => {
+  validate(z.object({ current: z.string().min(1).max(200), password: z.string().min(MIN_PASSWORD_LENGTH).max(200) })), async (req, res) => {
     const a = await one('SELECT password_hash FROM admins WHERE id = ?', [req.admin.id]);
     if (!(await verifyPassword(req.valid.body.current, a.password_hash))) throw httpError(400, 'Current password is incorrect.');
     const problems = passwordProblems(req.valid.body.password);

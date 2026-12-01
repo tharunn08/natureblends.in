@@ -102,8 +102,8 @@ function Login({ onLogin }) {
           <Field label="Setup token"><input className="a-input" type="password" autoComplete="off" required value={setup.token} onChange={set('token')} /></Field>
           <Field label="Your name"><input className="a-input" autoComplete="name" required value={setup.name} onChange={set('name')} /></Field>
           <Field label="Email"><input className="a-input" type="email" autoComplete="username" required value={setup.email} onChange={set('email')} /></Field>
-          <Field label="Password" hint="At least 12 characters, including a letter and a number."><input className="a-input" type="password" autoComplete="new-password" minLength={12} required value={setup.password} onChange={set('password')} /></Field>
-          <Field label="Confirm password"><input className="a-input" type="password" autoComplete="new-password" minLength={12} required value={setup.confirm} onChange={set('confirm')} /></Field>
+          <Field label="Password" hint="At least 6 characters, including a letter and a number."><input className="a-input" type="password" autoComplete="new-password" minLength={6} required value={setup.password} onChange={set('password')} /></Field>
+          <Field label="Confirm password"><input className="a-input" type="password" autoComplete="new-password" minLength={6} required value={setup.confirm} onChange={set('confirm')} /></Field>
           <button className="a-btn" style={{ height: 42 }} disabled={busy}>{busy ? 'Creating…' : 'Create owner account'}</button>
         </form>
       </div>

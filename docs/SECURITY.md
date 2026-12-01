@@ -3,7 +3,7 @@
 | Control | Implementation |
 |---|---|
 | Password storage | Node `crypto.scrypt` (N=32768, r=8, p=1, 64-byte key, 16-byte random salt); constant-time compare; dummy hash on unknown accounts to equalise timing |
-| Password policy | Customers ≥ 10 chars with letter + number; admins ≥ 12 (create-admin) |
+| Password policy | Admins and customers: at least 6 characters, including a letter and a number (owner's choice, 1 Dec 2026). Login is rate limited per IP (20 / 15 min) and per admin account (8 / 15 min); hashes use scrypt |
 | Sessions | Random 256-bit tokens in `HttpOnly` cookies (`Secure` in production; `SameSite=Strict` for admin, `Lax` for customers). Only SHA-256 hashes are stored; sessions are revocable, expire (admin 12 h, customer 30 d) and are revoked on password change/reset and admin deactivation |
 | Authorization | Server-side on every admin route; roles `owner` / `manager` / `staff` with explicit permissions (`server/src/middleware/auth.js`). Staff cannot see analytics or change prices; only owners manage admins and settings |
 | CSRF | Double-submit token (`nb_csrf` cookie + `X-CSRF-Token` header) on all state-changing API calls, plus SameSite cookies. Webhooks are exempt and authenticated by HMAC instead |

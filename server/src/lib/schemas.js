@@ -39,7 +39,7 @@ export const checkout = z.object({
   marketingOptIn: z.boolean().optional().default(false),
 });
 
-export const register = z.object({ name: trimmed(120), email, phone: phone.optional().nullable(), password: z.string().min(10).max(200) });
+export const register = z.object({ name: trimmed(120), email, phone: phone.optional().nullable(), password: z.string().min(6).max(200) });
 export const login = z.object({ email, password: z.string().min(1).max(200) });
 
 export const productInput = z.object({

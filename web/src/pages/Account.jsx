@@ -58,7 +58,7 @@ export function Register() {
         <Field label="Full name" error={errors.name}><input autoComplete="name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
         <Field label="Email" error={errors.email}><input type="email" autoComplete="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
         <Field label="Mobile (optional)" error={errors.phone}><input autoComplete="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
-        <Field label="Password" error={errors.password} hint="At least 10 characters with a letter and a number"><input type="password" autoComplete="new-password" required minLength={10} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
+        <Field label="Password" error={errors.password} hint="At least 6 characters with a letter and a number"><input type="password" autoComplete="new-password" required minLength={6} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
         <button className="btn block" disabled={busy}>{busy ? <span className="spinner" /> : 'Create account'}</button>
         <span className="small">Already have an account? <Link className="text-link" to="/account/login">Sign in</Link></span>
       </form>
@@ -95,7 +95,7 @@ export function ResetPassword() {
       }}>
         <h1>New password</h1>
         {msg && <div className="alert error">{msg}</div>}
-        <Field label="New password" hint="At least 10 characters with a letter and a number"><input type="password" autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        <Field label="New password" hint="At least 6 characters with a letter and a number"><input type="password" autoComplete="new-password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
         <button className="btn block">Update password</button>
       </form>
     </div>
@@ -179,7 +179,7 @@ function Profile() {
       <form className="form-grid" onSubmit={async (e) => { e.preventDefault(); try { await post('/api/account/password', pw); setPw({ current: '', password: '' }); toast('Password changed. Other devices were signed out.', 'success'); } catch (err) { toast(err.message, 'error'); } }}>
         <h3 className="full">Change password</h3>
         <Field label="Current password"><input type="password" autoComplete="current-password" required value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} /></Field>
-        <Field label="New password"><input type="password" autoComplete="new-password" required minLength={10} value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} /></Field>
+        <Field label="New password"><input type="password" autoComplete="new-password" required minLength={6} value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} /></Field>
         <div className="full"><button className="btn secondary">Update password</button></div>
       </form>
     </div>

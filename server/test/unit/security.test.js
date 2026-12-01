@@ -18,7 +18,9 @@ test('scrypt password hashing round-trips and rejects wrong passwords', async ()
 });
 
 test('password policy', () => {
-  assert.deepEqual(passwordProblems('short1'), ['at least 10 characters']);
+  assert.deepEqual(passwordProblems('ab12'), ['at least 6 characters']);
+  assert.deepEqual(passwordProblems('short1'), [], '6 characters with a letter and a number is accepted');
+  assert.ok(passwordProblems('123456').includes('a letter'));
   assert.ok(passwordProblems('onlyletterspassword').includes('a number'));
   assert.deepEqual(passwordProblems('NatureBlends2026'), []);
 });

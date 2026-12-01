@@ -65,7 +65,7 @@ r.post('/auth/password-reset/request', rateLimit({ name: 'reset', windowMs: 3600
   res.json({ ok: true, message: 'If an account exists for that email, a reset link is on its way.' });
 });
 
-r.post('/auth/password-reset/confirm', authLimit, validate(z.object({ token: z.string().min(20).max(100), password: z.string().min(10).max(200) })), async (req, res) => {
+r.post('/auth/password-reset/confirm', authLimit, validate(z.object({ token: z.string().min(20).max(100), password: z.string().min(6).max(200) })), async (req, res) => {
   const { token, password } = req.valid.body;
   const problems = passwordProblems(password);
   if (problems.length) throw httpError(400, `Password needs ${problems.join(', ')}.`);
@@ -87,7 +87,7 @@ r.patch('/account/profile', validate(z.object({ name: z.string().trim().min(1).m
   res.json({ customer: me({ ...req.customer, ...req.valid.body }) });
 });
 
-r.post('/account/password', authLimit, validate(z.object({ current: z.string().min(1).max(200), password: z.string().min(10).max(200) })), async (req, res) => {
+r.post('/account/password', authLimit, validate(z.object({ current: z.string().min(1).max(200), password: z.string().min(6).max(200) })), async (req, res) => {
   const c = await one('SELECT password_hash FROM customers WHERE id = ?', [req.customer.id]);
   if (!(await verifyPassword(req.valid.body.current, c.password_hash))) throw httpError(400, 'Current password is incorrect.');
   const problems = passwordProblems(req.valid.body.password);

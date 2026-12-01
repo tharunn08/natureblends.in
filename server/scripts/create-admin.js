@@ -29,9 +29,8 @@ async function main() {
   const name = process.env.ADMIN_NAME || (await ask('Owner name: '));
   const email = (process.env.ADMIN_EMAIL || (await ask('Owner email: '))).toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Invalid email');
-  const password = await ask('Password (min 12 chars, letters + numbers): ', { hidden: true });
+  const password = await ask('Password (min 6 chars, a letter and a number): ', { hidden: true });
   const problems = passwordProblems(password);
-  if (password.length < 12) problems.push('at least 12 characters for admin accounts');
   if (problems.length) throw new Error(`Password needs ${problems.join(', ')}`);
   const confirm = await ask('Repeat password: ', { hidden: true });
   if (confirm !== password) throw new Error('Passwords do not match');

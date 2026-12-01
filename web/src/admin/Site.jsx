@@ -231,7 +231,7 @@ export function Security() {
             try { await post('/api/admin/auth/change-password', pw); setPw({ current: '', password: '' }); setAdmin({ ...admin, mustChangePassword: false }); toast('Password changed. Your other sessions were signed out.', 'success'); sessions.reload(); } catch (err) { toast(err.message, 'error'); }
           }}>
             <Field label="Current password"><input className="a-input" type="password" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} /></Field>
-            <Field label="New password" hint="At least 12 characters with letters and numbers"><input className="a-input" type="password" autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} /></Field>
+            <Field label="New password" hint="At least 6 characters, including a letter and a number"><input className="a-input" type="password" autoComplete="new-password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} /></Field>
             <div><button className="a-btn">Update password</button></div>
           </form>
         </div>

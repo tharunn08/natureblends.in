@@ -29,9 +29,12 @@ export async function burnPasswordCheck(password) {
   return false;
 }
 
+/** Minimum password length for admin and customer accounts (owner's choice). Login attempts are rate limited. */
+export const MIN_PASSWORD_LENGTH = 6;
+
 export function passwordProblems(pw) {
   const problems = [];
-  if (typeof pw !== 'string' || pw.length < 10) problems.push('at least 10 characters');
+  if (typeof pw !== 'string' || pw.length < MIN_PASSWORD_LENGTH) problems.push(`at least ${MIN_PASSWORD_LENGTH} characters`);
   if (pw && pw.length > 200) problems.push('at most 200 characters');
   if (pw && !/[A-Za-z]/.test(pw)) problems.push('a letter');
   if (pw && !/[0-9]/.test(pw)) problems.push('a number');
