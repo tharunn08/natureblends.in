@@ -37,6 +37,7 @@ const ROUTES = [
   { path: '/order/:number', C: OrderConfirmation },
   { path: '/track-order', C: TrackOrder },
   { path: '/account/login', C: Login },
+  { path: '/login', C: Login },
   { path: '/account/register', C: Register },
   { path: '/account/forgot', C: ForgotPassword },
   { path: '/account/reset', C: ResetPassword },

@@ -4,7 +4,7 @@
  * Browser smoke test (Playwright library, Chromium) — desktop and mobile viewports.
  * Walks the critical shopper journey and the admin entry point:
  *   home → shop → category filter → product → variant switch → add to cart → cart drawer → checkout (test mode)
- *   → order confirmation → track order page → admin login → dashboard → analytics → product editor
+ *   → order confirmation → track order page → shared sign-in as admin → dashboard → analytics → product editor
  *
  *   BASE_URL=http://localhost:3000 ADMIN_EMAIL=… ADMIN_PASSWORD=… node tests/e2e/smoke.mjs
  * Screenshots are written to tests/e2e/artifacts/ (uploaded by CI).
@@ -111,10 +111,13 @@ if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   await check('[admin] login, dashboard, analytics, product editor', async () => {
+    // One shared sign-in page: /admin sends signed-out visitors to /login, which routes admins back to /admin.
     await page.goto(`${BASE}/admin`, { waitUntil: 'networkidle' });
-    await page.getByLabel('Email').fill(process.env.ADMIN_EMAIL);
-    await page.getByLabel('Password').fill(process.env.ADMIN_PASSWORD);
-    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.waitForURL(/\/login\?next=%2Fadmin/, { timeout: 15000 });
+    await page.locator('.auth-card').getByLabel('Email', { exact: true }).fill(process.env.ADMIN_EMAIL);
+    await page.locator('.auth-card').getByLabel('Password', { exact: true }).fill(process.env.ADMIN_PASSWORD);
+    await page.locator('.auth-card').getByRole('button', { name: 'Sign in' }).click();
+    await page.waitForURL(/\/admin$/, { timeout: 15000 });
     await page.getByText('Order pipeline').waitFor({ timeout: 15000 });
     await page.screenshot({ path: path.join(out, 'admin-dashboard.png'), fullPage: true });
     await page.goto(`${BASE}/admin/analytics?section=products`, { waitUntil: 'networkidle' });

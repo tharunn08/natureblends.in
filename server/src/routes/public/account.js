@@ -7,6 +7,7 @@ import { rateLimit } from '../../middleware/rateLimit.js';
 import { requireCustomer, createSession, destroySession, revokeAllSessions } from '../../middleware/auth.js';
 import { register, login, address, phone, id, email } from '../../lib/schemas.js';
 import { hashPassword, verifyPassword, burnPasswordCheck, passwordProblems, randomToken, sha256 } from '../../lib/security.js';
+import { audit } from '../../services/audit.js';
 import { mergeCartOnLogin } from '../../services/cart.js';
 import { sendMail } from '../../services/mailer.js';
 import { listProducts } from '../../services/catalog.js';
@@ -37,15 +38,34 @@ r.post('/auth/register', authLimit, validate(register), async (req, res) => {
   res.status(201).json({ customer: me({ id: customerId, ...v }) });
 });
 
-r.post('/auth/login', authLimit, validate(login), async (req, res) => {
+// Per-email throttle on the shared sign-in (in addition to the per-IP authLimit).
+const acctLimit = rateLimit({ name: 'login-acct', windowMs: 15 * 60_000, max: 8, key: (req) => String(req.body?.email || '').toLowerCase() });
+
+/**
+ * One sign-in page for everyone. The same email + password form signs in a store admin (→ /admin) or a customer
+ * (→ their account). An admin match wins; a customer whose email is also an admin still signs in as a customer with
+ * the customer password. The error is identical whichever account type exists, so the form reveals nothing.
+ */
+r.post('/auth/login', authLimit, acctLimit, validate(login), async (req, res) => {
   const { email: em, password } = req.valid.body;
+  const admin = await one('SELECT * FROM admins WHERE email = ? AND is_active = 1', [em]);
   const c = await one('SELECT * FROM customers WHERE email = ? AND is_guest = 0', [em]);
-  const ok = c ? await verifyPassword(password, c.password_hash) : await burnPasswordCheck(password);
-  if (!ok) throw httpError(401, 'Email or password is incorrect.');
+
+  if (admin && (await verifyPassword(password, admin.password_hash))) {
+    await query('UPDATE admins SET last_login_at = UTC_TIMESTAMP(3) WHERE id = ?', [admin.id]);
+    await createSession(req, res, 'admin', admin.id);
+    await audit({ ...req, admin }, 'auth.login', { entityType: 'admin', entityId: admin.id, summary: `${admin.name} signed in (shared sign-in page)` });
+    return res.json({ kind: 'admin', redirect: '/admin', admin: { name: admin.name, email: admin.email, role: admin.role } });
+  }
+  const ok = c ? await verifyPassword(password, c.password_hash) : !admin && (await burnPasswordCheck(password));
+  if (!ok) {
+    if (admin) await audit(req, 'auth.login_failed', { entityType: 'admin', entityId: admin.id, summary: `Failed sign-in for ${em}` });
+    throw httpError(401, 'Email or password is incorrect.');
+  }
   await query('UPDATE customers SET last_login_at = UTC_TIMESTAMP(3) WHERE id = ?', [c.id]);
   await createSession(req, res, 'customer', c.id);
   await mergeCartOnLogin(req, c.id);
-  res.json({ customer: me(c) });
+  res.json({ kind: 'customer', customer: me(c) });
 });
 
 r.post('/auth/logout', async (req, res) => {

@@ -20,10 +20,21 @@ export function Login() {
     <div className="auth-wrap">
       <form className="auth-card" onSubmit={async (e) => {
         e.preventDefault(); setBusy(true); setError('');
-        try { await signIn((await post('/api/auth/login', form)).customer); navigate(safeNext(query.get('next'))); } catch (err) { setError(err.message); } finally { setBusy(false); }
+        try {
+          const r = await post('/api/auth/login', form);
+          if (r.kind === 'admin') {
+            // Store team: full page load into the admin app (it reads its own session cookie).
+            const next = query.get('next');
+            window.location.assign(next && next.startsWith('/admin') ? next : r.redirect || '/admin');
+            return;
+          }
+          await signIn(r.customer);
+          navigate(safeNext(query.get('next')));
+        } catch (err) { setError(err.message); setBusy(false); }
       }}>
         <span className="eyebrow">Welcome back</span>
         <h1>Sign in</h1>
+        <p className="small muted" style={{ margin: '-4px 0 0' }}>One sign-in for customers and the Nature Blends team.</p>
         {error && <div className="alert error">{error}</div>}
         <Field label="Email"><input type="email" autoComplete="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
         <Field label="Password"><input type="password" autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>

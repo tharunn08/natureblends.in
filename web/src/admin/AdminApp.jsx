@@ -74,13 +74,22 @@ function Login({ onLogin }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { document.title = 'Admin sign in — Nature Blends'; }, []);
+  const [checked, setChecked] = useState(false);
   useEffect(() => {
     get('/api/admin/auth/setup').then((r) => {
+      // Normal case: everyone signs in on the shared /login page. The admin screen only handles the one-time
+      // owner setup and break-glass recovery, which need the server-side codes.
+      if (!r.available && !r.recovery) {
+        window.location.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+        return;
+      }
       setSetup((s) => ({ ...s, available: !!r.available }));
       setRecovery((s) => ({ ...s, available: !!r.recovery }));
-    }).catch(() => {});
+      setChecked(true);
+    }).catch(() => setChecked(true));
   }, []);
 
+  if (!checked) return <div className="admin-boot" aria-busy="true" />;
   const art = (
     <div className="art">
       <img src="/brand/logo-full-white.webp" alt="Nature Blends" style={{ height: 120, width: 'auto', alignSelf: 'flex-start' }} />

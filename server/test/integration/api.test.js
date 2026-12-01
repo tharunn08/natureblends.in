@@ -215,6 +215,34 @@ test('one-time owner setup is closed once an admin exists, even with the token',
   }
 });
 
+test('one sign-in for everyone: admins go to /admin, customers to their account, same error otherwise', async () => {
+  _resetRateLimits();
+  const c = client();
+  await c.get('/api/categories');
+  const asAdmin = await c.post('/api/auth/login', { email: 'owner@test.local', password: 'Owner-pass-2026' });
+  assert.equal(asAdmin.status, 200);
+  assert.equal(asAdmin.data.kind, 'admin');
+  assert.equal(asAdmin.data.redirect, '/admin');
+  assert.equal((await c.get('/api/admin/auth/me')).status, 200, 'admin session from the shared page works in the admin app');
+  assert.equal((await c.get('/api/auth/me')).data.customer, null, 'not signed in as a customer');
+
+  const shopper = client();
+  await shopper.get('/api/categories');
+  await shopper.post('/api/auth/register', { name: 'Shared Login', email: 'shared@test.local', password: 'shop12' });
+  const fresh = client();
+  await fresh.get('/api/categories');
+  const asCustomer = await fresh.post('/api/auth/login', { email: 'shared@test.local', password: 'shop12' });
+  assert.equal(asCustomer.data.kind, 'customer');
+  assert.equal((await fresh.get('/api/admin/auth/me')).status, 401, 'a customer never gets an admin session');
+
+  const anon = client();
+  await anon.get('/api/categories');
+  const wrongAdmin = await anon.post('/api/auth/login', { email: 'owner@test.local', password: 'nope-1234' });
+  const unknown = await anon.post('/api/auth/login', { email: 'nobody@test.local', password: 'nope-1234' });
+  assert.equal(wrongAdmin.status, 401);
+  assert.deepEqual([wrongAdmin.data.error, unknown.status], [unknown.data.error, 401], 'identical error for admin, customer or unknown');
+});
+
 test('admin password recovery code: off by default, needs the code and the email, resets and signs out', async () => {
   const { config } = await import('../../src/config.js');
   await query("INSERT INTO admins (name, email, role, password_hash) VALUES ('Forgetful', 'forgot@test.local', 'manager', ?)", [await hashPassword('Old-pass-2026')]);
