@@ -70,10 +70,16 @@ const NAV = [
 function Login({ onLogin }) {
   const [form, setForm] = useState({ email: '', password: '' });
   const [setup, setSetup] = useState({ available: false, token: '', name: '', email: '', password: '', confirm: '' });
+  const [recovery, setRecovery] = useState({ available: false, open: false, token: '', email: '', password: '', confirm: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { document.title = 'Admin sign in — Nature Blends'; }, []);
-  useEffect(() => { get('/api/admin/auth/setup').then((r) => setSetup((s) => ({ ...s, available: !!r.available }))).catch(() => {}); }, []);
+  useEffect(() => {
+    get('/api/admin/auth/setup').then((r) => {
+      setSetup((s) => ({ ...s, available: !!r.available }));
+      setRecovery((s) => ({ ...s, available: !!r.recovery }));
+    }).catch(() => {});
+  }, []);
 
   const art = (
     <div className="art">
@@ -110,6 +116,32 @@ function Login({ onLogin }) {
     );
   }
 
+  if (recovery.open) {
+    const set = (k) => (e) => setRecovery({ ...recovery, [k]: e.target.value });
+    return (
+      <div className="a-login">
+        {art}
+        <form onSubmit={async (e) => {
+          e.preventDefault(); setError('');
+          if (recovery.password !== recovery.confirm) { setError('The two passwords do not match.'); return; }
+          setBusy(true);
+          try { onLogin((await post('/api/admin/auth/recover', { token: recovery.token, email: recovery.email, password: recovery.password })).admin); } catch (err) { setError(err.message); } finally { setBusy(false); }
+        }}>
+          {eyebrow}
+          <h1>Reset your password</h1>
+          <p style={{ fontSize: '.85rem', color: '#6d5f50', margin: 0 }}>Enter the recovery code from the server settings, the email you sign in with, and a new password.</p>
+          {error && <div className="a-banner bad" role="alert">{error}</div>}
+          <Field label="Recovery code"><input className="a-input" type="password" autoComplete="off" required value={recovery.token} onChange={set('token')} /></Field>
+          <Field label="Admin email"><input className="a-input" type="email" autoComplete="username" required value={recovery.email} onChange={set('email')} /></Field>
+          <Field label="New password" hint="At least 6 characters, including a letter and a number."><input className="a-input" type="password" autoComplete="new-password" minLength={6} required value={recovery.password} onChange={set('password')} /></Field>
+          <Field label="Confirm new password"><input className="a-input" type="password" autoComplete="new-password" minLength={6} required value={recovery.confirm} onChange={set('confirm')} /></Field>
+          <button className="a-btn" style={{ height: 42 }} disabled={busy}>{busy ? 'Saving…' : 'Set new password and sign in'}</button>
+          <button type="button" className="a-btn ghost" onClick={() => { setError(''); setRecovery({ ...recovery, open: false }); }}>Back to sign in</button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="a-login">
       {art}
@@ -123,6 +155,7 @@ function Login({ onLogin }) {
         <Field label="Email"><input className="a-input" type="email" autoComplete="username" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
         <Field label="Password"><input className="a-input" type="password" autoComplete="current-password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
         <button className="a-btn" style={{ height: 42 }} disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        {recovery.available && <button type="button" className="a-btn ghost" onClick={() => { setError(''); setRecovery({ ...recovery, open: true, email: form.email }); }}>Forgot password? Use a recovery code</button>}
         <p style={{ fontSize: '.78rem', color: '#8c7c6a', margin: 0 }}>Admin accounts are created by the store owner. There are no default credentials.</p>
       </form>
     </div>

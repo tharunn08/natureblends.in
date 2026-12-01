@@ -40,7 +40,9 @@ r.post('/login', ipLimit, acctLimit, validate(z.object({ email: z.string().trim(
 const setupLimit = rateLimit({ name: 'admin-setup', windowMs: 15 * 60_000, max: 10 });
 const setupAvailable = async () => config.adminSetupToken.length >= 32 && !(await one('SELECT id FROM admins LIMIT 1'));
 
-r.get('/setup', async (_req, res) => res.json({ available: await setupAvailable() }));
+const recoveryAvailable = () => config.adminRecoveryToken.length >= 32;
+
+r.get('/setup', async (_req, res) => res.json({ available: await setupAvailable(), recovery: recoveryAvailable() }));
 
 r.post('/setup', setupLimit, validate(z.object({
   token: z.string().min(1).max(200),
@@ -67,6 +69,36 @@ r.post('/setup', setupLimit, validate(z.object({
   await createSession(req, res, 'admin', admin.id);
   await audit({ ...req, admin }, 'auth.owner_setup', { entityType: 'admin', entityId: admin.id, summary: `Owner account created for ${email} via one-time setup` });
   res.status(201).json({ admin: profile(admin) });
+});
+
+/*
+ * Break-glass password recovery for when an admin forgets their password and no email provider is configured.
+ * Available only while ADMIN_RECOVERY_TOKEN (32+ chars) is set in the server environment. The person must know the
+ * token AND the admin's email; the password is replaced, every session of that admin is signed out, and the reset is
+ * audited. Remove the variable again afterwards.
+ */
+const recoverLimit = rateLimit({ name: 'admin-recover', windowMs: 15 * 60_000, max: 10 });
+
+r.post('/recover', recoverLimit, validate(z.object({
+  token: z.string().min(1).max(200),
+  email: z.string().trim().toLowerCase().email().max(190),
+  password: z.string().min(MIN_PASSWORD_LENGTH).max(200),
+})), async (req, res) => {
+  const { token, email, password } = req.valid.body;
+  if (!recoveryAvailable()) throw httpError(404, 'Password recovery is not enabled.');
+  if (!safeEqual(sha256(token), sha256(config.adminRecoveryToken))) {
+    await audit(req, 'auth.recovery_failed', { entityType: 'admin', summary: 'Password recovery attempted with an invalid code' });
+    throw httpError(403, 'The recovery code is not correct.');
+  }
+  const admin = await one('SELECT * FROM admins WHERE email = ? AND is_active = 1', [email]);
+  if (!admin) throw httpError(400, 'No active admin account uses that email address.');
+  const problems = passwordProblems(password);
+  if (problems.length) throw httpError(400, `Password needs ${problems.join(', ')}.`);
+  await query('UPDATE admins SET password_hash = ?, must_change_password = 0 WHERE id = ?', [await hashPassword(password), admin.id]);
+  await revokeAllSessions('admin', admin.id);
+  await createSession(req, res, 'admin', admin.id);
+  await audit({ ...req, admin }, 'auth.recovery_reset', { entityType: 'admin', entityId: admin.id, summary: `Password reset with the recovery code for ${email}` });
+  res.json({ admin: profile({ ...admin, must_change_password: 0 }) });
 });
 
 r.post('/logout', async (req, res) => {

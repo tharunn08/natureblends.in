@@ -215,6 +215,31 @@ test('one-time owner setup is closed once an admin exists, even with the token',
   }
 });
 
+test('admin password recovery code: off by default, needs the code and the email, resets and signs out', async () => {
+  const { config } = await import('../../src/config.js');
+  await query("INSERT INTO admins (name, email, role, password_hash) VALUES ('Forgetful', 'forgot@test.local', 'manager', ?)", [await hashPassword('Old-pass-2026')]);
+  const c = client();
+  await c.get('/api/categories');
+  assert.equal((await c.get('/api/admin/auth/setup')).data.recovery, false);
+  assert.equal((await c.post('/api/admin/auth/recover', { token: 'x'.repeat(40), email: 'forgot@test.local', password: 'new123' })).status, 404, 'disabled without the env var');
+  config.adminRecoveryToken = 'recovery-'.padEnd(40, 'z');
+  try {
+    assert.equal((await c.get('/api/admin/auth/setup')).data.recovery, true);
+    assert.equal((await c.post('/api/admin/auth/recover', { token: 'wrong'.padEnd(40, 'z'), email: 'forgot@test.local', password: 'new123' })).status, 403);
+    assert.equal((await c.post('/api/admin/auth/recover', { token: config.adminRecoveryToken, email: 'nobody@test.local', password: 'new123' })).status, 400);
+    const ok = await c.post('/api/admin/auth/recover', { token: config.adminRecoveryToken, email: 'forgot@test.local', password: 'new123' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.data.admin.email, 'forgot@test.local');
+    const fresh = client();
+    await fresh.get('/api/categories');
+    assert.equal((await fresh.post('/api/admin/auth/login', { email: 'forgot@test.local', password: 'Old-pass-2026' })).status, 401, 'old password no longer works');
+    assert.equal((await fresh.post('/api/admin/auth/login', { email: 'forgot@test.local', password: 'new123' })).status, 200);
+    assert.ok(await one("SELECT id FROM audit_logs WHERE action = 'auth.recovery_reset'"));
+  } finally {
+    config.adminRecoveryToken = '';
+  }
+});
+
 test('admin price change reaches listing, product page and cart — but never past orders', async () => {
   const newPrice = jarVariant.price + 5000;
   const r = await owner.patch(`/api/admin/variants/${jarVariant.id}/price`, { price_paise: newPrice, sale_price_paise: null });

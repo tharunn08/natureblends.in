@@ -47,6 +47,8 @@ export const config = {
   sessionSecret: env.SESSION_SECRET || '',
   // One-time owner setup token (see routes/admin/auth.js). Leave unset except for the very first sign-up.
   adminSetupToken: env.ADMIN_SETUP_TOKEN || '',
+  // Break-glass admin password recovery code (see routes/admin/auth.js). Set only while needed.
+  adminRecoveryToken: env.ADMIN_RECOVERY_TOKEN || '',
   cookieSecure: bool(env.COOKIE_SECURE, isProd),
   adminSessionHours: int(env.ADMIN_SESSION_HOURS, 12),
   customerSessionDays: int(env.CUSTOMER_SESSION_DAYS, 30),
@@ -88,6 +90,7 @@ export function assertProductionConfig() {
   // over plain http on the loopback interface (CI smoke tests), where browsers would drop Secure cookies.
   if (config.isProd && !config.cookieSecure && !isLoopbackUrl(config.publicUrl)) problems.push('COOKIE_SECURE must be true in production');
   if (config.adminSetupToken && config.adminSetupToken.length < 32) problems.push('ADMIN_SETUP_TOKEN must be at least 32 characters (or unset)');
+  if (config.adminRecoveryToken && config.adminRecoveryToken.length < 32) problems.push('ADMIN_RECOVERY_TOKEN must be at least 32 characters (or unset)');
   if (config.isProd && !config.db.password) problems.push('DB_PASSWORD is required in production');
   if (config.payments.mode === 'razorpay' && (!config.payments.razorpayKeyId || !config.payments.razorpayKeySecret)) {
     problems.push('PAYMENT_MODE=razorpay requires RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET');
