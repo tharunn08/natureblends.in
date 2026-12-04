@@ -62,7 +62,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: '**/package.json' }
       - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: web-dist, path: web/dist }
       - name: Integration tests (migrations, seed, checkout transaction, roles, analytics, persistence)
         run: npm run test:integration
@@ -117,7 +117,7 @@ jobs:
       # job env sets NODE_ENV=production for the app; still install dev tools (Playwright) for the test runner
       - run: if [ -f package-lock.json ]; then npm ci --include=dev; else npm install --include=dev; fi
       - run: npx playwright install --with-deps chromium
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: { name: web-dist, path: web/dist }
       - name: Start app (migrates + seeds on boot)
         run: |
