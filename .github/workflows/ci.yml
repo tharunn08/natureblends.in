@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm, cache-dependency-path: '**/package.json' }
       - name: Install dependencies
         run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
@@ -59,7 +59,7 @@ jobs:
       DB_NAME: natureblends_test
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm, cache-dependency-path: '**/package.json' }
       - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
       - uses: actions/download-artifact@v4
@@ -112,7 +112,7 @@ jobs:
       ADMIN_PASSWORD: Ci-owner-password-2026
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22, cache: npm, cache-dependency-path: '**/package.json' }
       # job env sets NODE_ENV=production for the app; still install dev tools (Playwright) for the test runner
       - run: if [ -f package-lock.json ]; then npm ci --include=dev; else npm install --include=dev; fi
@@ -146,7 +146,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
       - name: npm audit (production dependencies, high+)
