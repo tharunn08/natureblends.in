@@ -18,7 +18,7 @@ jobs:
     name: Lint · unit tests · build · migration safety
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: '**/package.json' }
@@ -58,7 +58,7 @@ jobs:
       DB_PASSWORD: root
       DB_NAME: natureblends_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: '**/package.json' }
       - run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
@@ -111,7 +111,7 @@ jobs:
       ADMIN_EMAIL: ci-owner@example.com
       ADMIN_PASSWORD: Ci-owner-password-2026
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: '**/package.json' }
       # job env sets NODE_ENV=production for the app; still install dev tools (Playwright) for the test runner
@@ -144,7 +144,7 @@ jobs:
     name: Dependency audit & secret scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
